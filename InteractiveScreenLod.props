@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+	<PropertyGroup>
+		<ModID>interactive-screen-lod</ModID>
+		<AssemblyName>InteractiveScreenLod</AssemblyName>
+		<Description>Multi-LOD WorldSpace screen culling and snapshot-proxy renderer for Stationeers Computers, Consoles, Laptops, and Tablets.</Description>
+
+		<!-- Optional: Set this if Stationeers is not found automatically (Steam root, Stationeers folder, or Managed folder). -->
+		<StationeersDirectory></StationeersDirectory>
+	</PropertyGroup>
+</Project>

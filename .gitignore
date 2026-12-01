@@ -1,0 +1,26 @@
+# Build outputs
+bin/
+obj/
+
+# Auto-generated version file
+VersionInfo.g.cs
+
+# NuGet
+packages/
+*.nupkg
+*.snupkg
+
+# IDE & editor files
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.sln.docstates
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db

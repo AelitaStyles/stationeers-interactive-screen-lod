@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Copyright (c) 2026 Aelita Styles
+  Based on stationeers-example-mod by aproposmath (https://github.com/aproposmath/stationeers-example-mod)
+  SPDX-License-Identifier: MIT
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="InteractiveScreenLod.props" />
+	<Import Project="Template/Template.props" />
+	<Import Project="Template/FindStationeers.props" />
+	<PropertyGroup>
+		<StationeersModKitDir Condition="'$(StationeersModKitDir)' == ''">../stationeers-modkit</StationeersModKitDir>
+		<StationeersModKitNetworking>false</StationeersModKitNetworking>
+	</PropertyGroup>
+	<Import Project="$(StationeersModKitDir)/StationeersModKit.props" Condition="Exists('$(StationeersModKitDir)/StationeersModKit.props')" />
+	<Target Name="CheckStationeersModKit" BeforeTargets="BeforeBuild">
+		<Error Condition="!Exists('$(StationeersModKitDir)/StationeersModKit.props')" Text="Could not find StationeersModKit at '$(StationeersModKitDir)'. Clone stationeers-modkit beside this repo or pass -p:StationeersModKitDir=/path/to/stationeers-modkit." />
+	</Target>
+	<PropertyGroup>
+		<DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
+		<!-- Krafs.Publicizer and MonoMod.Utils both define IgnoresAccessChecksToAttribute. -->
+		<NoWarn>$(NoWarn);CS0436</NoWarn>
+	</PropertyGroup>
+</Project>

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Copyright (c) 2026 Aelita Styles
+  Based on stationeers-example-mod by aproposmath (https://github.com/aproposmath/stationeers-example-mod)
+  SPDX-License-Identifier: MIT
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+	<PropertyGroup>
+		<MSBuildVerbosity>normal</MSBuildVerbosity>
+		<TargetFramework>net48</TargetFramework>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<LangVersion>latest</LangVersion>
+		<Deterministic>true</Deterministic>
+		<PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+		<ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+		<EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
+		<PackageReference
+			Include="Microsoft.NETFramework.ReferenceAssemblies"
+			Version="1.0.2"
+			PrivateAssets="all"
+		/>
+	</ItemGroup>
+	<ItemGroup>
+		<ProjectReference
+			Include="Template/VersionGenerator/VersionGenerator.csproj"
+			ReferenceOutputAssembly="false"
+		/>
+
+		<PackageReference Include="BepInEx.Core" Version="5.*" />
+		<PackageReference Include="BepInEx.PluginInfoProps" Version="1.*" />
+		<PackageReference
+			Include="BepInEx.Analyzers"
+			Version="1.*"
+			PrivateAssets="all"
+		/>
+		<PackageReference
+			Include="UnityEngine.Modules"
+			Version="2021.2.3"
+			IncludeAssets="compile"
+		/>
+
+		<!-- Publicize Assembly-CSharp.dll so patches can access private members directly -->
+		<PackageReference Include="Krafs.Publicizer" Version="2.3.0">
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+			<PrivateAssets>all</PrivateAssets>
+		</PackageReference>
+		<Publicize Include="Assembly-CSharp" />
+
+		<!-- Game and mod loader assemblies -->
+		<Reference Include="Unity.TextMeshPro">
+			<HintPath>$(StationeersDllDir)/Unity.TextMeshPro.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="UniTask">
+			<HintPath>$(StationeersDllDir)/UniTask.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="Newtonsoft.Json">
+			<HintPath>$(StationeersDllDir)/Newtonsoft.Json.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="netstandard">
+			<HintPath>$(StationeersDllDir)/netstandard.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="UnityEngine.UI">
+			<HintPath>$(StationeersDllDir)/UnityEngine.UI.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="Assembly-CSharp">
+			<HintPath>$(StationeersDllDir)/Assembly-CSharp.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="StationeersMods.Interface">
+			<HintPath>$(StationeersDllDir)/../../BepInEx/plugins/StationeersLaunchPad/StationeersMods.Interface.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="LaunchPadBooster">
+			<HintPath>$(StationeersDllDir)/../../BepInEx/plugins/StationeersLaunchPad/LaunchPadBooster.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+
+		<!-- Exclude the build-time VersionGenerator helper project from mod compilation -->
+		<Compile Remove="Template/**/*.cs" />
+	</ItemGroup>
+	<Target Name="GenerateVersion" BeforeTargets="BeforeBuild">
+		<Exec Command='dotnet run --project Template/VersionGenerator/VersionGenerator.csproj -- VersionInfo.g.cs $(AssemblyName) $(ModID)' />
+		<ItemGroup>
+			<Compile Remove="VersionInfo.g.cs" />
+			<Compile Include="VersionInfo.g.cs" />
+		</ItemGroup>
+	</Target>
+	<Target Name="PrintPaths" BeforeTargets="BeforeBuild">
+		<Message Importance="High" Text="StationeersDllDir: $(StationeersDllDir)" />
+		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and '$(StationeersDirectory)' != ''" Text="Could not find Stationeers at '$(StationeersDirectory)'. Check StationeersDirectory in Main.props or your -p:StationeersDirectory argument." />
+		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and '$(StationeersDirectory)' == '' and '$(STATIONEERS_DIR)' != ''" Text="Could not find Stationeers at STATIONEERS_DIR='$(STATIONEERS_DIR)'." />
+		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and '$(StationeersDirectory)' == '' and '$(STATIONEERS_DIR)' == ''" Text="Could not find Stationeers automatically. Set StationeersDirectory in Main.props, pass -p:StationeersDirectory=..., or set STATIONEERS_DIR." />
+		<Error Condition="Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and !Exists('$(StationeersDllDir)/../../BepInEx/plugins/StationeersLaunchPad/StationeersMods.Interface.dll')" Text="Could not find StationeersMods.Interface.dll under BepInEx/plugins/StationeersLaunchPad. Install BepInEx and StationeersLaunchPad in your Stationeers folder before building." />
+		<Error Condition="Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and !Exists('$(StationeersDllDir)/../../BepInEx/plugins/StationeersLaunchPad/LaunchPadBooster.dll')" Text="Could not find LaunchPadBooster.dll under BepInEx/plugins/StationeersLaunchPad. Install StationeersLaunchPad in your Stationeers folder before building." />
+		<Message Importance="Normal" Text="Found Stationeers DLLs at $(StationeersDllDir)" />
+	</Target>
+</Project>

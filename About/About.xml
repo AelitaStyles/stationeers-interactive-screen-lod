@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ModMetadata
+	xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+>
+	<ModID>interactive-screen-lod</ModID>
+	<Name>Interactive Screen LOD</Name>
+	<Author>Snowy</Author>
+	<Version>1.0.0</Version>
+	<Description>[h1]Interactive Screen LOD[/h1]
+
+		Keeps Consoles, Computers, Laptops, and Tablets visible from across the room while improving frame rates in screen-heavy bases.
+
+		[h2]Why Use It?[/h2]
+		In vanilla Stationeers, screens go blank once you walk more than 10 m away, and packing a control room with live screens drags down FPS. This mod keeps screens near you or under your crosshair live, and swaps distant or peripheral screens to lightweight snapshots that refresh periodically.
+
+		[h2]Features[/h2]
+		[list]
+		[*][b]Multi-LOD Rendering:[/b] Keeps nearby and aimed-at screens live while distant or peripheral screens fall back to cached snapshot proxies.
+		[*][b]Graphics Preset Scaling:[/b] Scales live screen budgets, LOD distances, and proxy resolution from vanilla Overall Quality, Render Distance, and Texture Quality settings.
+		[*][b]Adaptive Refresh:[/b] Backs off proxy capture intervals for static screens whose UI has not changed.
+		[*][b]Client-Side Only:[/b] Works with vanilla and modded screens; no server installation required.
+		[/list]
+
+		[h2]Configuration[/h2]
+		LOD distance scale, live screen limits, and capture budgets can be adjusted in StationeersLaunchPad's mod config menu.
+
+		[h2]Requirements[/h2]
+		Requires [url=https://github.com/StationeersLaunchPad/StationeersLaunchPad]StationeersLaunchPad[/url] (and BepInEx). Subscribing on Steam alone will not load this mod.
+
+		[h2]Bug Reports &amp; Contributions[/h2]
+		Source code, bug reports, and pull requests are welcome on [url=https://github.com/AelitaStyles/stationeers-interactive-screen-lod]GitHub[/url].
+
+		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
+	</Description>
+	<ChangeLog>
+		[h3]Version 1.0.0:[/h3]
+		[list]
+		[*]Initial release
+		[/list]
+	</ChangeLog>
+	<WorkshopHandle>3849296913</WorkshopHandle>
+	<Tags>
+		<Tag>Mod</Tag>
+	</Tags>
+</ModMetadata>
