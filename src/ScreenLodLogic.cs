@@ -35,6 +35,7 @@ internal readonly struct EffectiveLodSettings : IEquatable<EffectiveLodSettings>
 		AdaptiveRefreshBackoff = adaptiveRefreshBackoff;
 	}
 
+	/// <inheritdoc />
 	public bool Equals(EffectiveLodSettings other) =>
 		Enabled == other.Enabled
 		&& MaxLiveScreens == other.MaxLiveScreens
@@ -58,6 +59,20 @@ internal readonly struct EffectiveLodSettings : IEquatable<EffectiveLodSettings>
 			return hash;
 		}
 	}
+}
+
+/// <summary>
+/// Built-in LOD profiles available when registering custom mod screens via <see cref="ScreenLodApi"/>.
+/// </summary>
+public enum ScreenLodCustomProfile {
+	/// <summary>Standard console distances (5 m / 14 m / 36 m / 64 m) and 256 px proxy.</summary>
+	Console = 0,
+	/// <summary>Compact machine/appliance monitor (5 m / 12 m / 30 m / 54 m) and 256 px proxy.</summary>
+	SmallDevice = 1,
+	/// <summary>Handheld tool display (6 m / 14 m / 20 m) and 128 px proxy; pinned live while held.</summary>
+	Handheld = 2,
+	/// <summary>Compact wall/door panel: proxy-only past 4 m (22 m / 40 m) and 128 px proxy.</summary>
+	DoorPanel = 3
 }
 
 /// <summary>
@@ -153,27 +168,65 @@ internal static class ScreenLodMath {
 		proxyHiRefreshSeconds: 4.0f
 	);
 
+	public static readonly LodProfile SmallDeviceProfile = new(
+		lod0End: 5f,
+		lod1End: 12f,
+		lod2End: 30f,
+		lod3FadeStart: 44f,
+		lod3End: 54f,
+		hysteresis: 1.0f,
+		proxyHiRes: 256,
+		proxyHiRefreshSeconds: 2.5f
+	);
+
+	public static readonly LodProfile DoorPanelProfile = new(
+		lod0End: 4f,
+		lod1End: 4f,
+		lod2End: 22f,
+		lod3FadeStart: 32f,
+		lod3End: 40f,
+		hysteresis: 0.8f,
+		proxyHiRes: 128,
+		proxyHiRefreshSeconds: 6.0f
+	);
+
+	/// <summary>Maps a <see cref="ScreenLodCustomProfile"/> enum value to its <see cref="LodProfile"/>.</summary>
+	public static LodProfile GetCustomProfile(int profileKind) {
+		return (ScreenLodCustomProfile)profileKind switch {
+			ScreenLodCustomProfile.SmallDevice => SmallDeviceProfile,
+			ScreenLodCustomProfile.Handheld => TabletProfile,
+			ScreenLodCustomProfile.DoorPanel => DoorPanelProfile,
+			_ => ComputerProfile
+		};
+	}
+
+	/// <summary>Returns <c>true</c> when two floats are approximately equal within standard floating-point tolerance.</summary>
 	public static bool Approximately(float a, float b) {
 		float maxAbs = Math.Max(Math.Abs(a), Math.Abs(b));
 		return Math.Abs(b - a) < Math.Max(1e-6f * maxAbs, float.Epsilon * 8f);
 	}
 
+	/// <summary>Clamps <paramref name="value"/> to the inclusive range [<paramref name="min"/>, <paramref name="max"/>].</summary>
 	public static float Clamp(float value, float min, float max) {
 		if (value < min) return min;
 		if (value > max) return max;
 		return value;
 	}
 
+	/// <summary>Clamps <paramref name="value"/> to the inclusive range [<paramref name="min"/>, <paramref name="max"/>].</summary>
 	public static int Clamp(int value, int min, int max) {
 		if (value < min) return min;
 		if (value > max) return max;
 		return value;
 	}
 
+	/// <summary>Clamps <paramref name="value"/> to <c>[0, 1]</c>.</summary>
 	public static float Clamp01(float value) => Clamp(value, 0f, 1f);
 
+	/// <summary>Rounds <paramref name="value"/> to the nearest integer using banker's rounding.</summary>
 	public static int RoundToInt(float value) => (int)Math.Round(value, MidpointRounding.ToEven);
 
+	/// <summary>Resolves live-screen and per-frame capture budgets from a vanilla graphics quality preset name.</summary>
 	public static bool TryResolveQualityBudgets(string graphicQuality, out int maxLive, out int maxCaptures) {
 		if (!string.IsNullOrEmpty(graphicQuality)) {
 			if (graphicQuality.Equals("Fastest", StringComparison.OrdinalIgnoreCase)
@@ -209,6 +262,7 @@ internal static class ScreenLodMath {
 		return false;
 	}
 
+	/// <summary>Resolves live-screen and per-frame capture budgets from a Unity <c>QualitySettings</c> level index.</summary>
 	public static void ResolveQualityBudgetsFromLevel(int qualityLevel, out int maxLive, out int maxCaptures) {
 		switch (qualityLevel) {
 			case 0:
@@ -235,6 +289,7 @@ internal static class ScreenLodMath {
 		}
 	}
 
+	/// <summary>Maps a vanilla render distance setting name to a LOD distance multiplier.</summary>
 	public static float ResolveRenderDistanceFactor(string renderDistance) {
 		if (string.IsNullOrEmpty(renderDistance)) {
 			return 1.0f;
@@ -247,6 +302,7 @@ internal static class ScreenLodMath {
 		return 1.0f;
 	}
 
+	/// <summary>Resolves proxy resolution scale and large-screen cap from a vanilla texture quality preset name.</summary>
 	public static bool TryResolveTextureQuality(string textureQuality, out float resScale, out int maxLargeRes) {
 		if (!string.IsNullOrEmpty(textureQuality)) {
 			if (textureQuality.Equals("Low", StringComparison.OrdinalIgnoreCase)) {
@@ -272,6 +328,7 @@ internal static class ScreenLodMath {
 		return false;
 	}
 
+	/// <summary>Resolves proxy resolution scale and large-screen cap from Unity's global texture mipmap limit.</summary>
 	public static void ResolveTextureQualityFromMipLimit(int mipLimit, out float resScale, out int maxLargeRes) {
 		if (mipLimit >= 2) {
 			resScale = 0.50f;
@@ -285,6 +342,7 @@ internal static class ScreenLodMath {
 		}
 	}
 
+	/// <summary>Combines automatic vanilla budgets with user config overrides into an <see cref="EffectiveLodSettings"/> snapshot.</summary>
 	public static EffectiveLodSettings BuildEffectiveSettings(
 		bool enabled,
 		float userDistanceScale,
@@ -312,6 +370,7 @@ internal static class ScreenLodMath {
 		);
 	}
 
+	/// <summary>Computes the full <see cref="EffectiveLodSettings"/> from vanilla graphics settings and user overrides.</summary>
 	public static EffectiveLodSettings ComputeEffectiveSettings(
 		bool enabled,
 		bool followVanilla,
@@ -355,6 +414,7 @@ internal static class ScreenLodMath {
 		);
 	}
 
+	/// <summary>Evaluates the target <see cref="ScreenLodBand"/> for a screen with distance hysteresis.</summary>
 	public static ScreenLodBand ComputeLod(
 		LodProfile profile,
 		ScreenLodBand current,
@@ -380,6 +440,7 @@ internal static class ScreenLodMath {
 		return ScreenLodBand.Culled;
 	}
 
+	/// <summary>Scores a live-view candidate so closer, centred, larger, and already-live screens win the live budget.</summary>
 	public static float ComputeLiveScore(float distSq, float viewAlignmentCos, float liveSizeScale, bool wasLive) {
 		float cos = viewAlignmentCos > 0f ? viewAlignmentCos : 0f;
 		float alignWeight = 0.35f + 0.65f * cos * cos;
@@ -387,6 +448,7 @@ internal static class ScreenLodMath {
 		return (distSq / (alignWeight * liveSizeScale)) * hysteresisWeight;
 	}
 
+	/// <summary>Computes the linear fade-out alpha for a <see cref="ScreenLodBand.ProxyLoFade"/> screen.</summary>
 	public static float ComputeFadeAlpha(float distSq, float fadeStart, float fadeEnd) {
 		if (distSq <= fadeStart * fadeStart) {
 			return 1f;
@@ -395,15 +457,18 @@ internal static class ScreenLodMath {
 		return Clamp01(1f - (dist - fadeStart) / Math.Max(0.5f, fadeEnd - fadeStart));
 	}
 
+	/// <summary>Computes the physical size distance multiplier (<c>1..3x</c>) for oversized screens.</summary>
 	public static float ComputeSizeScale(float worldWidth, float worldHeight) {
 		float maxDimMetres = Math.Max(Math.Abs(worldWidth), Math.Abs(worldHeight));
 		if (maxDimMetres <= 0.55f) return 1f;
 		return Clamp(maxDimMetres / 0.50f, 1f, 3.0f);
 	}
 
+	/// <summary>Caps the physical size multiplier for <see cref="ScreenLodBand.LiveView"/> promotion.</summary>
 	public static float ComputeLiveSizeScale(float physicalSizeScale) =>
 		Math.Min(physicalSizeScale, MaxLiveSizeScale);
 
+	/// <summary>Determines the maximum proxy texture axis resolution for a screen in <paramref name="targetLod"/>.</summary>
 	public static int ComputeDesiredProxyResolution(
 		bool isComputer,
 		float physicalSizeScale,
@@ -423,6 +488,7 @@ internal static class ScreenLodMath {
 		return Clamp(scaledHi, 64, settings.MaxLargeProxyResolution);
 	}
 
+	/// <summary>Computes aspect-preserving proxy texture dimensions from world width and height.</summary>
 	public static bool ComputeTargetTextureDimensions(
 		float worldW,
 		float worldH,
@@ -445,6 +511,7 @@ internal static class ScreenLodMath {
 		return true;
 	}
 
+	/// <summary>Applies adaptive refresh backoff to a proxy capture interval when a screen's UI is unchanged.</summary>
 	public static float ComputeBackoffRefreshInterval(
 		float baseInterval,
 		bool adaptiveBackoffEnabled,
@@ -458,6 +525,21 @@ internal static class ScreenLodMath {
 		return baseInterval * mult;
 	}
 
+	/// <summary>Computes the next proxy refresh delay, returning infinity for event-driven screens.</summary>
+	public static float ComputeNextRefreshDelay(
+		float baseInterval,
+		bool adaptiveBackoffEnabled,
+		ScreenLodBand currentLod,
+		byte backoffStep,
+		bool eventDriven
+	) {
+		if (eventDriven) {
+			return float.PositiveInfinity;
+		}
+		return ComputeBackoffRefreshInterval(baseInterval, adaptiveBackoffEnabled, currentLod, backoffStep);
+	}
+
+	/// <summary>Mixes a 32-bit integer into an FNV-1a UI fingerprint hash.</summary>
 	public static uint Mix(uint hash, int value) {
 		unchecked {
 			uint v = (uint)value;
@@ -469,6 +551,7 @@ internal static class ScreenLodMath {
 		}
 	}
 
+	/// <summary>Mixes a string into an FNV-1a UI fingerprint hash.</summary>
 	public static uint MixString(uint hash, string text) {
 		if (string.IsNullOrEmpty(text)) {
 			return Mix(hash, 0);
@@ -485,6 +568,7 @@ internal static class ScreenLodMath {
 		}
 	}
 
+	/// <summary>Mixes a millimetre-quantised 3D vector into an FNV-1a UI fingerprint hash.</summary>
 	public static uint MixQuantisedVector(uint hash, float x, float y, float z) {
 		hash = Mix(hash, RoundToInt(x * 1000f));
 		hash = Mix(hash, RoundToInt(y * 1000f));

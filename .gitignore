@@ -24,3 +24,17 @@ packages/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Dumped reference assets
+Assets/Raw/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Unity metadata
+*.meta
+
+# Blender backups
+*.blend1
+*.blend2

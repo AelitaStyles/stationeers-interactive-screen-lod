@@ -42,12 +42,14 @@ public sealed class ScreenLodPlugin : BaseUnityPlugin {
 			);
 
 			ScreenLodConfig.Initialize(Config);
+			Lifecycle.Clear();
 			Lifecycle.OnClearWorld(ScreenLodManager.ClearSessionState);
 			Lifecycle.OnClearPrefabs(ScreenLodManager.ClearSessionState);
 			Lifecycle.OnShutdown(ScreenLodManager.ClearSessionState);
 			Lifecycle.OnShutdown(ScreenLodConfig.Dispose);
 			HarmonyInstance = new Harmony(PluginGuid);
 			HarmonyInstance.PatchAll();
+			Lifecycle.Patch(HarmonyInstance, ex => Log?.LogError($"Error during lifecycle callback: {ex}"));
 		} catch (Exception ex) {
 			Log.LogError($"Error during Awake: {ex}");
 		}

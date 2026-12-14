@@ -408,26 +408,4 @@ internal static class ScreenLodPatches {
 			}
 		}
 	}
-
-	/// <summary>
-	/// Clears tracked screens and releases proxy render textures on world unload.
-	/// </summary>
-	[HarmonyPatch(typeof(WorldManager), nameof(WorldManager.ClearWorld))]
-	private static class ClearWorldPatch {
-		[HarmonyPostfix]
-		private static void Postfix() {
-			ScreenLodPlugin.Lifecycle.RunClearWorld(ex => ScreenLodPlugin.Log?.LogError($"Error during ClearWorld: {ex}"));
-		}
-	}
-
-	/// <summary>
-	/// Clears tracked screens and releases proxy render textures on prefab reload.
-	/// </summary>
-	[HarmonyPatch(typeof(Prefab), nameof(Prefab.Clear))]
-	private static class PrefabClearPatch {
-		[HarmonyPostfix]
-		private static void Postfix() {
-			ScreenLodPlugin.Lifecycle.RunClearPrefabs(ex => ScreenLodPlugin.Log?.LogError($"Error during Prefab.Clear: {ex}"));
-		}
-	}
 }

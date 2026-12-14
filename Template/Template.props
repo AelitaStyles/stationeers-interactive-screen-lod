@@ -14,6 +14,7 @@
 		<PathMap>$(MSBuildProjectDirectory)=.</PathMap>
 		<ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
 		<EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+		<DefaultItemExcludes>$(DefaultItemExcludes);Assets/Raw/**;tests/**</DefaultItemExcludes>
 	</PropertyGroup>
 	<ItemGroup Condition="'$(TargetFramework.TrimEnd(`0123456789`))' == 'net'">
 		<PackageReference
@@ -82,8 +83,10 @@
 			<Private>false</Private>
 		</Reference>
 
-		<!-- Exclude the build-time VersionGenerator helper project from mod compilation -->
+		<!-- Exclude build-time template helpers, asset directories, and unit test projects from mod compilation -->
 		<Compile Remove="Template/**/*.cs" />
+		<Compile Remove="Assets/**/*.cs" />
+		<Compile Remove="tests/**/*.cs" />
 	</ItemGroup>
 	<Target Name="GenerateVersion" BeforeTargets="BeforeBuild">
 		<Exec Command='dotnet run --project Template/VersionGenerator/VersionGenerator.csproj -- VersionInfo.g.cs $(AssemblyName) $(ModID)' />

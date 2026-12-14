@@ -11,7 +11,7 @@ In vanilla Stationeers, screens go blank past 10 m and too many active canvases 
 ## Build & Deploy
 ```bash
 dotnet build InteractiveScreenLod.csproj -c Release
-./deploy.sh
+./build.sh
 ```
 
 ## Contributing

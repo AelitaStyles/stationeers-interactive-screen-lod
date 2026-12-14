@@ -158,4 +158,35 @@ public sealed class LodBandAndHysteresisTests {
 		Assert.Equal(2.5f, ScreenLodMath.ComputeBackoffRefreshInterval(baseInterval, false, ScreenLodBand.ProxyHi, 3), precision: 4);
 		Assert.Equal(8.0f, ScreenLodMath.ComputeBackoffRefreshInterval(8.0f, true, ScreenLodBand.ProxyLoFade, 3), precision: 4);
 	}
+
+	[Fact]
+	public void ComputeNextRefreshDelay_EventDrivenReturnsInfinity() {
+		Assert.True(float.IsPositiveInfinity(
+			ScreenLodMath.ComputeNextRefreshDelay(2.5f, true, ScreenLodBand.ProxyHi, 0, eventDriven: true)
+		));
+		Assert.Equal(
+			5.0f,
+			ScreenLodMath.ComputeNextRefreshDelay(2.5f, true, ScreenLodBand.ProxyHi, 1, eventDriven: false),
+			precision: 4
+		);
+	}
+
+	[Fact]
+	public void CustomProfiles_DoorPanelDropsDirectlyToProxyPastFourMetres() {
+		LodProfile door = ScreenLodMath.GetCustomProfile((int)ScreenLodCustomProfile.DoorPanel);
+		Assert.Equal(
+			ScreenLodBand.InteractiveLive,
+			ScreenLodMath.ComputeLod(door, ScreenLodBand.Culled, 3.5f * 3.5f, 1f, 1f, 1f)
+		);
+		Assert.Equal(
+			ScreenLodBand.ProxyHi,
+			ScreenLodMath.ComputeLod(door, ScreenLodBand.Culled, 4.5f * 4.5f, 1f, 1f, 1f)
+		);
+		Assert.Equal(128, door.ProxyHiRes);
+
+		LodProfile smallDevice = ScreenLodMath.GetCustomProfile((int)ScreenLodCustomProfile.SmallDevice);
+		Assert.Equal(ScreenLodMath.SmallDeviceProfile.Lod3End, smallDevice.Lod3End);
+		Assert.Equal(ScreenLodMath.TabletProfile.Lod3End, ScreenLodMath.GetCustomProfile((int)ScreenLodCustomProfile.Handheld).Lod3End);
+		Assert.Equal(ScreenLodMath.ComputerProfile.Lod3End, ScreenLodMath.GetCustomProfile((int)ScreenLodCustomProfile.Console).Lod3End);
+	}
 }

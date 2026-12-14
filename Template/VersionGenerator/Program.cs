@@ -8,7 +8,13 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
+/// <summary>
+/// Build-time code generator that writes <c>VersionInfo.g.cs</c> from git tags.
+/// </summary>
 internal static class Program {
+	/// <summary>
+	/// Runs <c>git describe --tags --dirty --always</c>, returning a dev sentinel if git is unavailable.
+	/// </summary>
 	private static string RunGitDescribe() {
 		var psi = new ProcessStartInfo {
 			FileName = "git",
@@ -37,6 +43,9 @@ internal static class Program {
 		}
 	}
 
+	/// <summary>
+	/// Normalises a <c>git describe</c> string into a 4-part numeric version with an optional <c>-dev</c> suffix.
+	/// </summary>
 	private static string ParseVersion(string describe) {
 		var parts = describe.Split('-');
 		var version = parts[0];
@@ -52,7 +61,15 @@ internal static class Program {
 		return $"{version}.{commitCount}{suffix}";
 	}
 
+	/// <summary>
+	/// Generates <c>ThisAssembly.ModInfo</c> at <c>args[0]</c> for <c>args[1]</c> (assembly name) and <c>args[2]</c> (GUID).
+	/// </summary>
 	public static int Main(string[] args) {
+		if (args.Length < 3) {
+			Console.Error.WriteLine("Usage: VersionGenerator <outPath> <assemblyName> <assemblyGuid>");
+			return 1;
+		}
+
 		var outPath = args[0];
 		var ns = "ThisAssembly";
 
@@ -62,7 +79,6 @@ internal static class Program {
 		var vTokens = parts[0].Split('.');
 		var version = parts[0];
 		var versionSuffix = parts.Length > 1 ? parts[1] : "";
-		Console.WriteLine("tokens: " + string.Join(", ", vTokens));
 		var versionMajor = int.Parse(vTokens[0], CultureInfo.InvariantCulture);
 		var versionMinor = int.Parse(vTokens.Length > 1 ? vTokens[1] : "0", CultureInfo.InvariantCulture);
 		var versionPatch = int.Parse(vTokens.Length > 2 ? vTokens[2] : "0", CultureInfo.InvariantCulture);
@@ -85,8 +101,8 @@ internal static class Program {
 		sb.AppendLine($"\tpublic const string VersionLong = @\"{versionLong.Replace("\"", "\"\"")}\";");
 		sb.AppendLine($"\tpublic const string VersionGit = @\"{describe.Replace("\"", "\"\"")}\";");
 		sb.AppendLine($"\tpublic const string VersionSuffix = @\"{versionSuffix.Replace("\"", "\"\"")}\";");
-		sb.AppendLine($"\tpublic const string AssemblyName = @\"{args[1]}\";");
-		sb.AppendLine($"\tpublic const string AssemblyGuid = @\"{args[2]}\";");
+		sb.AppendLine($"\tpublic const string AssemblyName = @\"{args[1].Replace("\"", "\"\"")}\";");
+		sb.AppendLine($"\tpublic const string AssemblyGuid = @\"{args[2].Replace("\"", "\"\"")}\";");
 		sb.AppendLine($"\tpublic const string BuiltTime = \"{buildTime}\";");
 		sb.AppendLine("}");
 		sb.AppendLine();
