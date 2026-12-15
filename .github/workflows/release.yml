@@ -1,0 +1,176 @@
+name: Sync Releases
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Specific v* tag to sync (leave blank to sync all v* tags)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  sync-releases:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync GitHub Releases with tags and Workshop changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+
+          def run(cmd, check=True):
+              return subprocess.run(cmd, text=True, capture_output=True, check=check)
+
+
+          def bbcode_to_markdown(text: str) -> str:
+              s = text.replace("\r\n", "\n").strip()
+              s = re.sub(r"\[url=([^\]]+)\](.*?)\[/url\]", r"[\2](\1)", s, flags=re.IGNORECASE | re.DOTALL)
+              s = re.sub(r"\[b\](.*?)\[/b\]", r"**\1**", s, flags=re.IGNORECASE | re.DOTALL)
+              s = re.sub(r"\[i\](.*?)\[/i\]", r"*\1*", s, flags=re.IGNORECASE | re.DOTALL)
+              s = re.sub(r"\[code\](.*?)\[/code\]", r"`\1`", s, flags=re.IGNORECASE | re.DOTALL)
+              s = re.sub(r"\[h2\](.*?)\[/h2\]", r"## \1", s, flags=re.IGNORECASE | re.DOTALL)
+              s = re.sub(r"\[h3\](.*?)\[/h3\]", r"### \1", s, flags=re.IGNORECASE | re.DOTALL)
+              s = re.sub(r"\[/?list\]", "", s, flags=re.IGNORECASE)
+
+              lines = []
+              for raw in s.splitlines():
+                  line = raw.strip()
+                  if not line:
+                      if lines and lines[-1] != "":
+                          lines.append("")
+                      continue
+                  if line.startswith("[*]"):
+                      line = "- " + line[3:].strip()
+                  lines.append(line)
+
+              return "\n".join(lines).strip()
+
+
+          def extract_about_info(tag: str):
+              # Prefer About/About.xml at the tag itself, falling back to HEAD (e.g. after a changelog-only edit on main).
+              xml_text = None
+              if os.environ.get("REF_TYPE") == "branch":
+                  p = Path("About/About.xml")
+                  if p.is_file():
+                      xml_text = p.read_text(encoding="utf-8")
+              if xml_text is None:
+                  res = run(["git", "show", f"{tag}:About/About.xml"], check=False)
+                  if res.returncode == 0:
+                      xml_text = res.stdout
+                  else:
+                      p = Path("About/About.xml")
+                      if p.is_file():
+                          xml_text = p.read_text(encoding="utf-8")
+              if not xml_text:
+                  return None, None, None
+
+              try:
+                  root = ET.fromstring(xml_text)
+              except ET.ParseError:
+                  return None, None, None
+
+              name = (root.findtext("Name") or "").strip() or None
+              workshop = (root.findtext("WorkshopHandle") or "").strip()
+              if not workshop.isdigit() or workshop == "0":
+                  workshop = None
+              changelog = root.findtext("ChangeLog") or ""
+
+              version = tag[1:] if tag.startswith("v") else tag
+              pattern = re.compile(
+                  rf"\[h3\]\s*Version\s+{re.escape(version)}\s*:?\s*\[/h3\](.*?)(?=\[h3\]|\Z)",
+                  re.IGNORECASE | re.DOTALL,
+              )
+              match = pattern.search(changelog)
+              notes = bbcode_to_markdown(match.group(1)) if match else None
+              return name, workshop, notes
+
+
+          def resolve_tags():
+              event = os.environ["EVENT_NAME"]
+              ref_type = os.environ["REF_TYPE"]
+              ref_name = os.environ["REF_NAME"]
+              input_tag = (os.environ.get("INPUT_TAG") or "").strip()
+
+              if event == "workflow_dispatch":
+                  if input_tag:
+                      return [input_tag]
+                  out = run(["git", "tag", "--list", "v*", "--sort=v:refname"]).stdout
+                  return [t.strip() for t in out.splitlines() if t.strip()]
+
+              if ref_type == "tag":
+                  return [ref_name]
+
+              # Branch push touching About/About.xml: update the latest v* tag if one exists.
+              out = run(["git", "tag", "--list", "v*", "--sort=-v:refname"]).stdout
+              tags = [t.strip() for t in out.splitlines() if t.strip()]
+              return [tags[0]] if tags else []
+
+
+          tags = resolve_tags()
+          if not tags:
+              print("No v* tags found; nothing to sync.")
+              sys.exit(0)
+
+          for tag in tags:
+              name, workshop, notes = extract_about_info(tag)
+              title = f"{name} {tag}" if name else tag
+              is_prerelease = "-" in tag
+
+              body_parts = []
+              if notes:
+                  body_parts.append(notes)
+              if workshop:
+                  body_parts.append(
+                      f"Available on [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id={workshop})."
+                  )
+              body = "\n\n".join(body_parts).strip()
+
+              exists = run(["gh", "release", "view", tag], check=False).returncode == 0
+              print(f"Syncing {tag} ({'update' if exists else 'create'}) -> title={title!r}")
+
+              with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tmp:
+                  tmp.write(body)
+                  notes_path = tmp.name
+
+              try:
+                  if exists:
+                      cmd = ["gh", "release", "edit", tag, "--title", title]
+                      if body:
+                          cmd += ["--notes-file", notes_path]
+                      cmd += ["--prerelease" if is_prerelease else "--prerelease=false"]
+                      run(cmd)
+                  else:
+                      cmd = ["gh", "release", "create", tag, "--title", title]
+                      if body:
+                          cmd += ["--notes-file", notes_path]
+                      else:
+                          cmd += ["--generate-notes"]
+                      if is_prerelease:
+                          cmd += ["--prerelease"]
+                      run(cmd)
+              finally:
+                  Path(notes_path).unlink(missing_ok=True)
+          PY
