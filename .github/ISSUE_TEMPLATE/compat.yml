@@ -1,0 +1,71 @@
+name: Mod conflict or compatibility
+description: Report a conflict with another mod or request integration with one.
+labels: ["compat"]
+body:
+  - type: input
+    id: other-mod
+    attributes:
+      label: Other mod
+      description: Mod name and Steam Workshop link if available.
+      placeholder: e.g. Large Consoles (https://steamcommunity.com/sharedfiles/filedetails/?id=...)
+    validations:
+      required: true
+
+  - type: input
+    id: game-version
+    attributes:
+      label: Stationeers version
+      description: Shown on the main menu. Mention if you are on the Beta branch.
+    validations:
+      required: true
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod version
+      description: Shown in the StationeersLaunchPad mod list.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux (Proton)
+        - Dedicated Server (Windows)
+        - Dedicated Server (Linux)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Game mode
+      options:
+        - Singleplayer
+        - Multiplayer (Host)
+        - Multiplayer (Client)
+        - Both Singleplayer and Multiplayer
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened (or what should work together)?
+      description: Explain the conflict or the compatibility you are looking for.
+    validations:
+      required: true
+
+  - type: textarea
+    id: player-log
+    attributes:
+      label: Player.log and screenshots
+      description: |
+        Optional for requests, needed for conflicts. Drag and drop Player.log here.
+        Windows: %USERPROFILE%\AppData\LocalLow\Rocketwerkz\rocketstation\Player.log
+        Linux (Proton): ~/.local/share/Steam/steamapps/compatdata/544550/pfx/drive_c/users/steamuser/AppData/LocalLow/Rocketwerkz/rocketstation/Player.log
+    validations:
+      required: false

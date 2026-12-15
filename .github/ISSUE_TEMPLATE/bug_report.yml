@@ -1,0 +1,84 @@
+name: Bug report
+description: Report something broken or behaving unexpectedly in-game.
+labels: ["bug"]
+body:
+  - type: input
+    id: game-version
+    attributes:
+      label: Stationeers version
+      description: Shown on the main menu. Mention if you are on the Beta branch.
+      placeholder: e.g. 0.2.5500.24600 (Stable)
+    validations:
+      required: true
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod version
+      description: Shown in the StationeersLaunchPad mod list.
+      placeholder: e.g. 1.0.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux (Proton)
+        - Dedicated Server (Windows)
+        - Dedicated Server (Linux)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Game mode
+      options:
+        - Singleplayer
+        - Multiplayer (Host)
+        - Multiplayer (Client)
+        - Both Singleplayer and Multiplayer
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe what went wrong and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to make it happen
+      description: If you can trigger this on purpose, list the steps one by one. If it seems random, say so.
+      placeholder: |
+        1. Place the item
+        2. Open the menu
+        3. Click Save
+    validations:
+      required: true
+
+  - type: textarea
+    id: player-log
+    attributes:
+      label: Player.log
+      description: |
+        Drag and drop your Player.log from right after the issue happened into this box (it resets on each launch).
+        Windows: %USERPROFILE%\AppData\LocalLow\Rocketwerkz\rocketstation\Player.log
+        Linux (Proton): ~/.local/share/Steam/steamapps/compatdata/544550/pfx/drive_c/users/steamuser/AppData/LocalLow/Rocketwerkz/rocketstation/Player.log
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, video, or other details
+      description: Optional. Screenshots, clips, other mods installed, or a zipped copy of the save.
+    validations:
+      required: false
