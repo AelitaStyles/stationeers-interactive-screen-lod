@@ -137,6 +137,8 @@ public sealed class LodBandAndHysteresisTests {
 	[InlineData(0.55f, 0.40f, 1.0f)]
 	[InlineData(1.00f, 0.50f, 2.0f)]
 	[InlineData(2.50f, 1.00f, 3.0f)]
+	[InlineData(float.NaN, 1.00f, 1.0f)]
+	[InlineData(1.00f, float.PositiveInfinity, 1.0f)]
 	public void ComputeSizeScale_ClampsBetweenOneAndThree(float worldW, float worldH, float expected) {
 		float scale = ScreenLodMath.ComputeSizeScale(worldW, worldH);
 

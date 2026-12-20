@@ -3,8 +3,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="Release"
-BUILD_ASSETS=false
-ASSETS_ONLY=false
 DUMP_QUERY=""
 DUMP_TYPE="all"
 NO_BLEND=false
@@ -14,22 +12,14 @@ TEST_ONLY=false
 SKIP_BUILD=false
 SKIP_DEPLOY=false
 MODS_DIR="${STATIONEERS_MODS_DIR:-}"
-BUNDLE_NAME=""
-UNITY_EDITOR="${UNITY_EDITOR:-}"
-UNITY_VERSION="${UNITY_VERSION:-2022.3.62f3}"
 
 usage() {
 	cat <<EOF
 Usage: $(basename "$0") [options]
 
-Build, test, and deploy the mod, pack AssetBundles, or dump game assets.
+Build, test, and deploy the mod, or dump game assets.
 
 Options:
-	-a, --assets                   Pack Assets/Build/ into Assets/<assembly>.assets
-	    --assets-only              Pack AssetBundle only
-	    --bundle-name <name>       Bundle filename (default: <assembly>.assets)
-	    --unity <path>             Unity Editor binary
-	    --unity-version <ver>      Unity Editor version (default: 2022.3.62f3)
 	-d, --dump <pattern>           Dump matching game assets to Assets/Raw/
 	    --dump-type <type>         all, prefab, audio, texture, mesh (default: all)
 	    --no-blend                 Export hierarchy.json + .obj instead of .blend
@@ -44,33 +34,12 @@ Options:
 	-h, --help                     Show help
 
 Environment:
-	STATIONEERS_DIR, STATIONEERS_MODS_DIR, UNITY_EDITOR, UNITY_VERSION
+	STATIONEERS_DIR, STATIONEERS_MODS_DIR
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		-a|--assets)
-			BUILD_ASSETS=true
-			shift
-			;;
-		--assets-only)
-			BUILD_ASSETS=true
-			ASSETS_ONLY=true
-			shift
-			;;
-		--bundle-name)
-			BUNDLE_NAME="${2:?Missing value for $1}"
-			shift 2
-			;;
-		--unity)
-			UNITY_EDITOR="${2:?Missing value for $1}"
-			shift 2
-			;;
-		--unity-version)
-			UNITY_VERSION="${2:?Missing value for $1}"
-			shift 2
-			;;
 		-d|--dump)
 			DUMP_QUERY="${2:?Missing value for $1}"
 			shift 2
@@ -150,172 +119,6 @@ if [[ -z "$ASSEMBLY_NAME" ]]; then
 	echo "Error: Could not determine <AssemblyName> from $PROPS_FILE" >&2
 	exit 1
 fi
-
-if [[ -z "$BUNDLE_NAME" ]]; then
-	BUNDLE_NAME="$(printf '%s' "$ASSEMBLY_NAME" | tr '[:upper:]' '[:lower:]').assets"
-else
-	# Unity's BuildPipeline always emits lowercase bundle filenames
-	BUNDLE_NAME="$(printf '%s' "$BUNDLE_NAME" | tr '[:upper:]' '[:lower:]')"
-fi
-
-# Print the Unity Editor executable inside a single Hub version directory, if present.
-find_unity_in_version_dir() {
-	local ver_dir="$1"
-	local candidate
-	for candidate in \
-		"$ver_dir/Editor/Unity" \
-		"$ver_dir/Unity.app/Contents/MacOS/Unity" \
-		"$ver_dir/Editor/Unity.exe"; do
-		if [[ -x "$candidate" ]]; then
-			printf '%s' "$candidate"
-			return 0
-		fi
-	done
-	return 1
-}
-
-# Locate Unity Editor for UNITY_VERSION, falling back to the newest installed 2022.3.x.
-detect_unity_editor() {
-	local hub_roots=(
-		"$HOME/Unity/Hub/Editor"
-		"/opt/Unity/Hub/Editor"
-		"/Applications/Unity/Hub/Editor"
-		"/c/Program Files/Unity/Hub/Editor"
-	)
-
-	local root ver
-	for root in "${hub_roots[@]}"; do
-		[[ -d "$root" ]] || continue
-		if find_unity_in_version_dir "$root/$UNITY_VERSION"; then
-			return 0
-		fi
-	done
-
-	for root in "${hub_roots[@]}"; do
-		[[ -d "$root" ]] || continue
-		while IFS= read -r ver; do
-			if find_unity_in_version_dir "$root/$ver"; then
-				return 0
-			fi
-		done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name '2022.3.*' -printf '%f\n' 2>/dev/null | sort -Vr)
-	done
-
-	return 1
-}
-
-build_asset_bundle() {
-	local build_src="$SCRIPT_DIR/Assets/Build"
-	local builder_script="$SCRIPT_DIR/Template/Unity/BuildAssetBundle.cs"
-
-	if [[ ! -d "$build_src" ]]; then
-		echo "Error: Assets/Build directory not found at $build_src" >&2
-		exit 1
-	fi
-
-	if [[ ! -f "$builder_script" ]]; then
-		echo "Error: Unity AssetBundle builder script not found at $builder_script" >&2
-		exit 1
-	fi
-
-	local has_assets
-	has_assets="$(find "$build_src" -type f \
-		! -name '.gitkeep' \
-		! -name 'README.md' \
-		! -name '.DS_Store' \
-		! -name 'Thumbs.db' \
-		! -name '*.meta' \
-		-print -quit)"
-
-	if [[ -z "$has_assets" ]]; then
-		echo "Error: No files to bundle in $build_src." >&2
-		echo "Place export-ready assets (e.g. .fbx, .wav, .ogg, .png, .prefab) in Assets/Build/ and retry." >&2
-		exit 1
-	fi
-
-	local use_unity_cli=false
-	if [[ -n "$UNITY_EDITOR" ]]; then
-		if [[ ! -x "$UNITY_EDITOR" ]]; then
-			echo "Error: Configured Unity Editor is not executable: $UNITY_EDITOR" >&2
-			exit 1
-		fi
-	elif UNITY_EDITOR="$(detect_unity_editor)"; then
-		:
-	elif command -v unity >/dev/null 2>&1; then
-		use_unity_cli=true
-	else
-		echo "Error: Could not locate Unity Editor ($UNITY_VERSION) or the 'unity' CLI." >&2
-		echo "Install Unity $UNITY_VERSION via Unity Hub, pass --unity <path>, or set UNITY_EDITOR." >&2
-		exit 1
-	fi
-
-	local unity_project="$SCRIPT_DIR/obj/unity-bundle"
-	local unity_assets="$unity_project/Assets"
-	local unity_editor_dir="$unity_assets/Editor"
-	local unity_out="$unity_project/Out"
-	local unity_log="$unity_project/build.log"
-
-	mkdir -p "$unity_project/ProjectSettings" "$unity_editor_dir"
-	printf 'm_EditorVersion: %s\n' "$UNITY_VERSION" > "$unity_project/ProjectSettings/ProjectVersion.txt"
-
-	# Stage Assets/Build/ into the scratch Unity project while preserving Assets/Editor/ and .meta caches
-	if command -v rsync >/dev/null 2>&1; then
-		rsync -a --delete \
-			--exclude='/Editor' \
-			--exclude='/Editor.meta' \
-			--exclude='*.meta' \
-			--exclude='.gitkeep' \
-			--exclude='README.md' \
-			--exclude='.DS_Store' \
-			--exclude='Thumbs.db' \
-			"$build_src/" "$unity_assets/"
-	else
-		find "$unity_assets" -mindepth 1 -maxdepth 1 ! -name 'Editor' ! -name 'Editor.meta' -exec rm -rf {} +
-		cp -a "$build_src/." "$unity_assets/"
-		find "$unity_assets" -type f \( -name '.gitkeep' -o -name 'README.md' -o -name '.DS_Store' -o -name 'Thumbs.db' \) -delete
-	fi
-
-	cp "$builder_script" "$unity_editor_dir/BuildAssetBundle.cs"
-	rm -rf "$unity_out"
-	mkdir -p "$unity_out"
-
-	echo "Building Unity AssetBundle '$BUNDLE_NAME' from Assets/Build/..."
-	local rc=0
-	if [[ "$use_unity_cli" == true ]]; then
-		unity run \
-			--editor-version "$UNITY_VERSION" \
-			--non-interactive \
-			--no-banner \
-			"$unity_project" -- \
-			-batchmode -nographics -quit \
-			-executeMethod StationeersModAssetBuilder.Build \
-			-bundleName "$BUNDLE_NAME" \
-			-outputDir "$unity_out" \
-			-logFile "$unity_log" || rc=$?
-	else
-		"$UNITY_EDITOR" \
-			-batchmode -nographics -quit \
-			-projectPath "$unity_project" \
-			-executeMethod StationeersModAssetBuilder.Build \
-			-bundleName "$BUNDLE_NAME" \
-			-outputDir "$unity_out" \
-			-logFile "$unity_log" || rc=$?
-	fi
-
-	local built_bundle="$unity_out/$BUNDLE_NAME"
-	if [[ "$rc" -ne 0 ]] || [[ ! -f "$built_bundle" ]]; then
-		echo "Error: Unity AssetBundle build failed (exit code $rc). Log: $unity_log" >&2
-		if [[ -f "$unity_log" ]]; then
-			echo "--- Last 40 lines of $unity_log ---" >&2
-			tail -n 40 "$unity_log" >&2
-		fi
-		exit 1
-	fi
-
-	local dest_bundle="$SCRIPT_DIR/Assets/$BUNDLE_NAME"
-	cp "$built_bundle" "$dest_bundle.tmp"
-	mv -f "$dest_bundle.tmp" "$dest_bundle"
-	echo "Built AssetBundle: $dest_bundle"
-}
 
 # Locate the Stationeers install directory from Main.props or standard Steam paths.
 detect_game_dir() {
@@ -419,13 +222,6 @@ if [[ "$TEST_ONLY" == true ]]; then
 	exit 0
 fi
 
-if [[ "$BUILD_ASSETS" == true ]]; then
-	build_asset_bundle
-	if [[ "$ASSETS_ONLY" == true ]]; then
-		exit 0
-	fi
-fi
-
 # Auto-detect Stationeers local mods directory if deploying and not explicitly provided
 detect_mods_dir() {
 	local candidates=(
@@ -491,7 +287,7 @@ if [[ -d "$SCRIPT_DIR/About" ]]; then
 	cp -r "$SCRIPT_DIR/About" "$TARGET_DIR/About"
 fi
 
-# Remove any stale loose Assets directory when AssetBundles are embedded into the DLL
+# Remove any stale loose Assets directory
 rm -rf "$TARGET_DIR/Assets"
 
 echo "Deployed $ASSEMBLY_NAME ($CONFIG) to: $TARGET_DIR"

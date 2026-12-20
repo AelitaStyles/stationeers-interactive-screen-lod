@@ -83,6 +83,8 @@ public sealed class LiveBudgetScoringTests {
 	[InlineData(0.01f, 0.5f, 256)]
 	[InlineData(0.5f, 0.01f, 256)]
 	[InlineData(1.0f, 1.0f, 16)]
+	[InlineData(float.NaN, 1.0f, 256)]
+	[InlineData(1.0f, float.PositiveInfinity, 256)]
 	public void ComputeTargetTextureDimensions_RejectsDegenerateInputs(float worldW, float worldH, int maxAxis) {
 		Assert.False(ScreenLodMath.ComputeTargetTextureDimensions(worldW, worldH, maxAxis, out int w, out int h));
 		Assert.Equal(0, w);

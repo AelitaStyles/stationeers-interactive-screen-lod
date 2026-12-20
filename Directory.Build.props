@@ -2,5 +2,12 @@
 	<PropertyGroup>
 		<!-- Avoid NU1900 warnings when building offline or against feeds without audit endpoints. -->
 		<NuGetAudit>false</NuGetAudit>
+		<EnableNETAnalyzers>true</EnableNETAnalyzers>
+		<AnalysisLevel>latest</AnalysisLevel>
+		<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
 	</PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="SonarAnalyzer.CSharp" Version="10.*" PrivateAssets="all" />
+		<AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt" />
+	</ItemGroup>
 </Project>

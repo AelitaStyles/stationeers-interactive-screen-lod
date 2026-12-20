@@ -8,7 +8,7 @@ namespace ScreenLod.Tests;
 public sealed class Fnv1aHashTests {
 	[Fact]
 	public void Mix_IsDeterministicAndMatchesLittleEndianFnv1aBytes() {
-		int value = unchecked((int)0x12345678);
+		int value = 0x12345678;
 		uint actual = ScreenLodMath.Mix(ScreenLodMath.FnvOffsetBasis, value);
 
 		// Manual 32-bit FNV-1a over bytes 0x78, 0x56, 0x34, 0x12.

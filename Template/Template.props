@@ -27,6 +27,7 @@
 		<ProjectReference
 			Include="Template/VersionGenerator/VersionGenerator.csproj"
 			ReferenceOutputAssembly="false"
+			SkipGetTargetFrameworkProperties="true"
 		/>
 
 		<PackageReference Include="BepInEx.Core" Version="5.*" />
@@ -42,7 +43,7 @@
 			IncludeAssets="compile"
 		/>
 
-		<!-- Publicize Assembly-CSharp.dll so patches can access private members directly -->
+		<!-- Publicise Assembly-CSharp.dll so patches can access private members directly -->
 		<PackageReference Include="Krafs.Publicizer" Version="2.3.0">
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 			<PrivateAssets>all</PrivateAssets>
@@ -97,9 +98,9 @@
 	</Target>
 	<Target Name="PrintPaths" BeforeTargets="BeforeBuild">
 		<Message Importance="High" Text="StationeersDllDir: $(StationeersDllDir)" />
-		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and '$(StationeersDirectory)' != ''" Text="Could not find Stationeers at '$(StationeersDirectory)'. Check StationeersDirectory in Main.props or your -p:StationeersDirectory argument." />
+		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and '$(StationeersDirectory)' != ''" Text="Could not find Stationeers at '$(StationeersDirectory)'. Check StationeersDirectory in InteractiveScreenLod.props or your -p:StationeersDirectory argument." />
 		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and '$(StationeersDirectory)' == '' and '$(STATIONEERS_DIR)' != ''" Text="Could not find Stationeers at STATIONEERS_DIR='$(STATIONEERS_DIR)'." />
-		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and '$(StationeersDirectory)' == '' and '$(STATIONEERS_DIR)' == ''" Text="Could not find Stationeers automatically. Set StationeersDirectory in Main.props, pass -p:StationeersDirectory=..., or set STATIONEERS_DIR." />
+		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and '$(StationeersDirectory)' == '' and '$(STATIONEERS_DIR)' == ''" Text="Could not find Stationeers automatically. Set StationeersDirectory in InteractiveScreenLod.props, pass -p:StationeersDirectory=..., or set STATIONEERS_DIR." />
 		<Error Condition="Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and !Exists('$(StationeersDllDir)/../../BepInEx/plugins/StationeersLaunchPad/StationeersMods.Interface.dll')" Text="Could not find StationeersMods.Interface.dll under BepInEx/plugins/StationeersLaunchPad. Install BepInEx and StationeersLaunchPad in your Stationeers folder before building." />
 		<Error Condition="Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and !Exists('$(StationeersDllDir)/../../BepInEx/plugins/StationeersLaunchPad/LaunchPadBooster.dll')" Text="Could not find LaunchPadBooster.dll under BepInEx/plugins/StationeersLaunchPad. Install StationeersLaunchPad in your Stationeers folder before building." />
 		<Message Importance="Normal" Text="Found Stationeers DLLs at $(StationeersDllDir)" />

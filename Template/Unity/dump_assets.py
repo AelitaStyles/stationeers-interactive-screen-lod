@@ -42,18 +42,23 @@ def sanitize_name(name, fallback="unnamed"):
 
 
 def name_matches(name, query):
-	"""Case-insensitive glob (if wildcards present) or substring match."""
+	"""Case-insensitive glob (if wildcards present) or substring match against one query or a list of queries."""
 	if not name:
 		return False
+	queries = [query] if isinstance(query, str) else list(query)
 	n = name.lower()
-	q = query.lower()
-	if any(ch in q for ch in ("*", "?", "[")):
-		return fnmatch.fnmatchcase(n, q)
-	return q in n
+	for raw in queries:
+		q = raw.lower()
+		if any(ch in q for ch in ("*", "?", "[")):
+			if fnmatch.fnmatchcase(n, q):
+				return True
+		elif q in n:
+			return True
+	return False
 
 
 def load_game_environment(game_data_dir):
-	"""Load Stationeers serialized asset files into a single UnityPy Environment."""
+	"""Load Stationeers serialised asset files into a single UnityPy Environment."""
 	env = UnityPy.Environment()
 	env.path = game_data_dir
 	candidates = []
@@ -364,6 +369,47 @@ def walk_gameobject(
 	return node
 
 
+def is_blueprint_mesh_name(name):
+	"""Return True for build-ghost outline meshes (e.g. 'StructureChair_outline') that carry no UVs or textures."""
+	return bool(name) and name.lower().endswith("_outline")
+
+
+def score_prefab_root(go, depth=0):
+	"""Score a root GameObject by how many real (non-blueprint) meshes it carries.
+
+	Stationeers ships a separate hologram 'blueprint' root with the same name as the real prefab.
+	The blueprint only has an untextured, UV-less '<name>_outline' mesh, so it must lose to the real prefab.
+	"""
+	if depth > 12:
+		return 0
+	score = 0
+	tr = None
+	for cp in getattr(go, "m_Component", []) or []:
+		comp_pptr = cp.component
+		if not comp_pptr or not comp_pptr.path_id:
+			continue
+		comp_type = comp_pptr.type.name
+		try:
+			if comp_type in ("Transform", "RectTransform"):
+				tr = comp_pptr.read()
+			elif comp_type in ("MeshFilter", "SkinnedMeshRenderer"):
+				comp = comp_pptr.read()
+				mesh_pptr = getattr(comp, "m_Mesh", None)
+				if mesh_pptr and mesh_pptr.path_id:
+					mesh_name = getattr(mesh_pptr.read(), "m_Name", None)
+					score += 0 if is_blueprint_mesh_name(mesh_name) else 1
+		except Exception:
+			continue
+	if tr is not None:
+		for child_pptr in getattr(tr, "m_Children", []) or []:
+			try:
+				child_go = child_pptr.read().m_GameObject.read()
+				score += score_prefab_root(child_go, depth + 1)
+			except Exception:
+				continue
+	return score
+
+
 def is_root_gameobject(go):
 	"""Return True if the GameObject's Transform has no parent."""
 	for cp in getattr(go, "m_Component", []) or []:
@@ -475,7 +521,12 @@ def main():
 	parser = argparse.ArgumentParser(description="Dump Stationeers assets into Assets/Raw/.")
 	parser.add_argument("--game-data", required=True, help="Path to Stationeers rocketstation_Data directory")
 	parser.add_argument("--out", required=True, help="Output directory (e.g. Assets/Raw)")
-	parser.add_argument("--query", required=True, help="Asset name substring or glob pattern")
+	parser.add_argument(
+		"--query",
+		required=True,
+		action="append",
+		help="Asset name substring or glob pattern (repeatable; use '[S]tructureX' for an exact name)",
+	)
 	parser.add_argument(
 		"--type",
 		dest="asset_type",
@@ -511,9 +562,8 @@ def main():
 
 	# 1. Prefabs (GameObjects): prefer root prefabs; fall back to child GameObjects if no root matched
 	if args.asset_type in ("all", "prefab"):
-		root_matches = []
+		best_roots = {}  # lowercase name -> (score, go); the real prefab beats its same-named blueprint ghost
 		child_matches = []
-		seen_roots = set()
 		seen_children = set()
 
 		for obj in env.objects:
@@ -528,13 +578,14 @@ def main():
 				continue
 			key = name.lower()
 			if is_root_gameobject(go):
-				if key not in seen_roots:
-					seen_roots.add(key)
-					root_matches.append(go)
+				score = score_prefab_root(go)
+				if key not in best_roots or score > best_roots[key][0]:
+					best_roots[key] = (score, go)
 			elif key not in seen_children:
 				seen_children.add(key)
 				child_matches.append(go)
 
+		root_matches = [go for _, go in best_roots.values()]
 		for go in (root_matches or child_matches):
 			if dump_prefab(go, args.out, build_blend_script, blender_bin, not args.no_blend):
 				dumped_count += 1
@@ -578,7 +629,7 @@ def main():
 				print(f"[dump_assets] Warning: could not export mesh '{name}': {ex}", file=sys.stderr)
 
 	if dumped_count == 0:
-		print(f"No matching '{args.asset_type}' assets found for query '{args.query}'.", file=sys.stderr)
+		print(f"No matching '{args.asset_type}' assets found for query '{', '.join(args.query)}'.", file=sys.stderr)
 		return 1
 
 	print(f"Done. Exported {dumped_count} asset(s) to {args.out}")

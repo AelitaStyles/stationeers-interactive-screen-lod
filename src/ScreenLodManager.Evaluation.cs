@@ -1,31 +1,19 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System;
 using Assets.Scripts;
-using Stationeers.ModKit;
 using UnityEngine;
 
 namespace ScreenLod;
 
 /// <summary>
-/// Frame evaluation, live-canvas budget enforcement, and two-phase proxy capture pipeline for
-/// <see cref="ScreenLodManager"/>.
+/// Frame evaluation and live-canvas budget enforcement for <see cref="ScreenLodManager"/>.
 /// </summary>
-internal sealed partial class ScreenLodManager {
-	private void OnEnable() {
-		Camera.onPostRender -= OnCameraPostRender;
-		Camera.onPostRender += OnCameraPostRender;
-	}
-
-	private void OnDisable() {
-		Camera.onPostRender -= OnCameraPostRender;
-		_frameMainCamera = null;
-	}
-
-	private void OnDestroy() {
-		Camera.onPostRender -= OnCameraPostRender;
-		if (_instance == this) {
+internal static partial class ScreenLodManager {
+	/// <summary>Unsubscribes camera callbacks and releases tracked proxies when the active runner is destroyed.</summary>
+	internal static void OnRunnerDestroyed(ScreenLodRunner runner) {
+		ScreenLodCapturePipeline.UnsubscribePostRender();
+		if (_instance == runner) {
 			_instance = null;
 			CleanupAllTracked();
 		}
@@ -34,7 +22,7 @@ internal sealed partial class ScreenLodManager {
 	/// <summary>
 	/// Evaluates tiered LOD states, enforces the Live Canvas Budget, and schedules two-phase proxy captures.
 	/// </summary>
-	private void LateUpdate() {
+	internal static void TickLateUpdate(ref Vector3 lastCamPos, ref int coldPhase) {
 		EffectiveLodSettings settings = ScreenLodConfig.Current;
 		if (GameManager.IsBatchMode || !settings.Enabled || _trackedList.Count == 0) {
 			return;
@@ -42,183 +30,94 @@ internal sealed partial class ScreenLodManager {
 
 		Camera mainCam = Camera.main;
 		if (mainCam == null) {
-			_frameMainCamera = null;
+			ScreenLodCapturePipeline.SetFrameCamera(null);
 			return;
 		}
-		_frameMainCamera = mainCam;
+		ScreenLodCapturePipeline.SetFrameCamera(mainCam);
 
 		Transform camTf = mainCam.transform;
 		Vector3 camPos = camTf.position;
-		Vector3 camForward = camTf.forward;
-		bool camMoved = (camPos - _lastCamPos).sqrMagnitude > 0.0025f;
+		bool camMoved = (camPos - lastCamPos).sqrMagnitude > 0.0025f;
 		if (camMoved) {
-			_lastCamPos = camPos;
+			lastCamPos = camPos;
 		}
 
 		float now = Time.unscaledTime;
-		float distMult = settings.DistanceMultiplier;
-		float hotZoneDistSq = (BaseHotZoneRadius * distMult) * (BaseHotZoneRadius * distMult);
+		ScreenLodCapturePipeline.FinaliseCompletedWarmUps(settings, now);
+		SweepTrackedEntries(camPos, camTf.forward, camMoved, now, settings, ref coldPhase);
+		ApplyLiveBudget(settings);
+		ScreenLodCapturePipeline.ProcessVisibleProxiesAndScheduleCaptures(
+			_proxyVisibleEntries,
+			_liveCandidates.Count,
+			_aimedEntry,
+			InteractRaycastDistSq,
+			settings,
+			now
+		);
+	}
 
-		// 1. Finalise any warm-up captures completed in Camera.onPostRender (or timed-out fallbacks).
-		FinaliseCompletedWarmUps(settings, now);
-
+	/// <summary>
+	/// Sweeps tracked entries, evaluating Hot entries every frame and distant Cold entries in time-sliced batches.
+	/// </summary>
+	private static void SweepTrackedEntries(
+		Vector3 camPos,
+		Vector3 camForward,
+		bool camMoved,
+		float now,
+		EffectiveLodSettings settings,
+		ref int coldPhase
+	) {
 		_liveCandidates.Clear();
 		_proxyVisibleEntries.Clear();
 
+		float distMult = settings.DistanceMultiplier;
+		float hotZoneDistSq = (BaseHotZoneRadius * distMult) * (BaseHotZoneRadius * distMult);
 		int coldStride = Mathf.Clamp(_trackedList.Count / 48, 1, 8);
-		_coldPhase = (_coldPhase + 1) % coldStride;
+		coldPhase = (coldPhase + 1) % coldStride;
 
-		// 2. Sweep tracked entries: Hot entries run every frame; distant Cold entries run in 1/coldStride slices.
 		for (int i = _trackedList.Count - 1; i >= 0; i--) {
 			TrackedScreen entry = _trackedList[i];
-			if (!entry.Owner.IsAlive() || entry.ScreenRect == null || entry.ScreenObject == null) {
+			if (!entry.IsValidForEvaluation) {
 				RemoveTrackedAt(i);
 				continue;
 			}
 
-			bool isHot = coldStride == 1
-				|| entry.DirtyImmediate
-				|| entry.CurrentLod <= ScreenLodBand.LiveView
-				|| entry.DesiredBand <= ScreenLodBand.LiveView
-				|| entry.WarmUp != WarmUpStage.None
-				|| ReferenceEquals(entry, _aimedEntry)
-				|| entry.LastDistSq <= hotZoneDistSq
-				|| (entry.InFadeRamp && camMoved);
-
-			if (isHot || (i % coldStride) == _coldPhase) {
+			if (IsHotEntry(entry, coldStride, hotZoneDistSq, camMoved) || (i % coldStride) == coldPhase) {
 				EvaluateEntryState(entry, camPos, camForward, now, settings);
 			}
 
-			if (!entry.CanRender || !entry.IsVisibleFront) {
-				continue;
-			}
+			ClassifyVisibleEntry(entry);
+		}
+	}
 
-			if (entry.DesiredBand <= ScreenLodBand.LiveView) {
-				_liveCandidates.Add(entry);
-			} else if (entry.DesiredBand <= ScreenLodBand.ProxyLoFade) {
-				_proxyVisibleEntries.Add(entry);
-			}
+	/// <summary>Returns <c>true</c> when <paramref name="entry"/> belongs to the per-frame Hot evaluation tier.</summary>
+	private static bool IsHotEntry(TrackedScreen entry, int coldStride, float hotZoneDistSq, bool camMoved) {
+		return coldStride == 1
+			|| entry.DirtyImmediate
+			|| entry.CurrentLod <= ScreenLodBand.LiveView
+			|| entry.DesiredBand <= ScreenLodBand.LiveView
+			|| entry.IsWarmingUp
+			|| ReferenceEquals(entry, _aimedEntry)
+			|| entry.LastDistSq <= hotZoneDistSq
+			|| (entry.InFadeRamp && camMoved);
+	}
+
+	/// <summary>Routes a front-facing renderable entry into the live-budget or visible-proxy queue.</summary>
+	private static void ClassifyVisibleEntry(TrackedScreen entry) {
+		if (!entry.CanRender || !entry.IsVisibleFront) {
+			return;
 		}
 
-		// 3. Enforce Live Canvas Budget across front-facing LOD0/LOD1 candidates.
-		ApplyLiveBudget(settings);
-
-		// 4. Sync proxy quads and schedule Priority 1 (first/resize) & Priority 2 (periodic) two-phase captures.
-		ProcessVisibleProxiesAndScheduleCaptures(settings, now);
+		if (entry.DesiredBand <= ScreenLodBand.LiveView) {
+			_liveCandidates.Add(entry);
+		} else if (entry.DesiredBand <= ScreenLodBand.ProxyLoFade) {
+			_proxyVisibleEntries.Add(entry);
+		}
 	}
 
 	/// <summary>
-	/// Captures warmed-up screens immediately after <see cref="Camera.main"/> finishes rendering the frame,
-	/// when <c>Update()</c> and Unity's batched <c>willRenderCanvases</c> pass have already completed cleanly.
+	/// Evaluates visibility, distance LOD band, live pinning, frustum facing, and live-budget score for a screen.
 	/// </summary>
-	private static void OnCameraPostRender(Camera cam) {
-		if (_isCapturingInPostRender
-			|| GameManager.IsBatchMode
-			|| _activeWarmUps.Count == 0
-			|| cam == null
-			|| !ReferenceEquals(cam, _frameMainCamera)) {
-			return;
-		}
-
-		int frame = Time.frameCount;
-		EffectiveLodSettings settings = ScreenLodConfig.Current;
-		_isCapturingInPostRender = true;
-		try {
-			for (int i = 0; i < _activeWarmUps.Count; i++) {
-				TrackedScreen entry = _activeWarmUps[i];
-				if (entry.WarmUp != WarmUpStage.AwaitingPostRender || frame < entry.WarmUpReadyFrame) {
-					continue;
-				}
-
-				ExecuteWarmUpCapture(entry, settings);
-			}
-		} finally {
-			_isCapturingInPostRender = false;
-		}
-	}
-
-	private static void ExecuteWarmUpCapture(TrackedScreen entry, EffectiveLodSettings settings) {
-		if (!entry.Owner.IsAlive()
-			|| entry.ScreenRect == null
-			|| entry.ScreenObject == null
-			|| !entry.ScreenObject.activeInHierarchy) {
-			entry.WarmUp = WarmUpStage.Completed;
-			return;
-		}
-
-		int desiredRes = entry.PendingCaptureResolution;
-		uint fingerprint = ScreenProxyRenderer.ComputeUiFingerprint(entry.ScreenObject, entry.Owner);
-
-		bool canSkipRender = entry.Proxy.HasValidTexture
-			&& entry.DesiredProxyResolution == desiredRes
-			&& entry.HasFingerprint
-			&& fingerprint == entry.LastFingerprint;
-
-		if (canSkipRender) {
-			if (settings.AdaptiveRefreshBackoff && entry.BackoffStep < ScreenLodMath.AdaptiveBackoffMultipliers.Length - 1) {
-				entry.BackoffStep++;
-			}
-			entry.WarmUp = WarmUpStage.Completed;
-			return;
-		}
-
-		if (ScreenProxyRenderer.CapturePrepared(entry.Proxy, entry.Owner, entry.ScreenRect, entry.ScreenObject, desiredRes)) {
-			entry.DesiredProxyResolution = desiredRes;
-			entry.LastFingerprint = fingerprint;
-			entry.HasFingerprint = true;
-			entry.BackoffStep = 0;
-		} else {
-			entry.HasFingerprint = false;
-		}
-
-		entry.WarmUp = WarmUpStage.Completed;
-	}
-
-	private static void FinaliseCompletedWarmUps(EffectiveLodSettings settings, float now) {
-		if (_activeWarmUps.Count == 0) return;
-
-		int frame = Time.frameCount;
-		for (int i = _activeWarmUps.Count - 1; i >= 0; i--) {
-			TrackedScreen entry = _activeWarmUps[i];
-			if (entry.WarmUp == WarmUpStage.None) {
-				_activeWarmUps.RemoveAt(i);
-				continue;
-			}
-
-			// Fallback if Camera.main was replaced or skipped onPostRender for >2 frames.
-			if (entry.WarmUp == WarmUpStage.AwaitingPostRender && frame - entry.WarmUpReadyFrame >= 2) {
-				ExecuteWarmUpCapture(entry, settings);
-			}
-
-			if (entry.WarmUp != WarmUpStage.Completed) {
-				continue;
-			}
-
-			entry.WarmUp = WarmUpStage.None;
-			_activeWarmUps.RemoveAt(i);
-
-			if (!entry.Owner.IsAlive()) {
-				continue;
-			}
-
-			LodProfile profile = GetProfile(entry);
-			float baseInterval = entry.CurrentLod == ScreenLodBand.ProxyLoFade
-				? ScreenLodMath.ProxyLoRefreshSeconds
-				: profile.ProxyHiRefreshSeconds;
-			float interval = ScreenLodMath.ComputeNextRefreshDelay(
-				baseInterval,
-				settings.AdaptiveRefreshBackoff,
-				entry.CurrentLod,
-				entry.BackoffStep,
-				entry.EventDriven
-			);
-
-			entry.NextRefreshTime = entry.Proxy.HasValidTexture
-				? (float.IsPositiveInfinity(interval) ? float.PositiveInfinity : now + interval)
-				: now + 1.0f;
-		}
-	}
-
 	private static void EvaluateEntryState(
 		TrackedScreen entry,
 		Vector3 camPos,
@@ -229,7 +128,7 @@ internal sealed partial class ScreenLodManager {
 		entry.DirtyImmediate = false;
 		entry.InFadeRamp = false;
 
-		if (!CanRenderScreen(entry)) {
+		if (!entry.CanRenderScreen()) {
 			entry.CanRender = false;
 			entry.IsVisibleFront = false;
 			SetCulled(entry);
@@ -237,30 +136,21 @@ internal sealed partial class ScreenLodManager {
 		}
 		entry.CanRender = true;
 
-		if (IsHeldInLocalHand(entry)) {
-			CancelWarmUp(entry);
-			entry.LastDistSq = 0f;
-			entry.DesiredBand = ScreenLodBand.InteractiveLive;
-			entry.IsVisibleFront = true;
-			entry.PinnedLive = true;
-			entry.LiveScore = -2f;
+		if (entry.IsHeldInLocalHand()) {
+			ApplyHeldInHandState(entry);
 			return;
 		}
 
-		if ((entry.Computer != null || (entry.IsCustom && entry.CustomProfileKind == (int)ScreenLodCustomProfile.Console))
-			&& now >= entry.NextScaleCheckTime) {
-			entry.PhysicalSizeScale = ComputeSizeScale(entry.ScreenRect);
-			entry.LiveSizeScale = ScreenLodMath.ComputeLiveSizeScale(entry.PhysicalSizeScale);
-			entry.NextScaleCheckTime = now + SizeScaleRecheckSeconds;
+		if (entry.UsesConsoleSizeScale && now >= entry.NextScaleCheckTime) {
+			entry.RefreshSizeScale(now);
 		}
 
-		LodProfile profile = GetProfile(entry);
 		Vector3 toScreen = entry.ScreenRect.position - camPos;
 		float distSq = toScreen.sqrMagnitude;
 		entry.LastDistSq = distSq;
 
 		ScreenLodBand band = ScreenLodMath.ComputeLod(
-			profile,
+			entry.GetProfile(),
 			entry.CurrentLod,
 			distSq,
 			entry.LiveSizeScale,
@@ -276,42 +166,79 @@ internal sealed partial class ScreenLodManager {
 			return;
 		}
 
-		bool pinned = (ReferenceEquals(entry, _aimedEntry) && distSq <= InteractRaycastDistSq * 1.25f)
-			|| HasActiveUiSelection(entry)
-			|| (entry.IsCustom && entry.CustomIsPinnedLive != null && entry.CustomIsPinnedLive());
+		bool pinned = IsPinnedLive(entry, distSq);
 		entry.PinnedLive = pinned;
 
-		if (!pinned) {
-			bool facingCam = Vector3.Dot(entry.ScreenRect.forward, toScreen) > -0.15f;
-			bool inFrontOfCam = Vector3.Dot(camForward, toScreen) > 0f || distSq <= NearTurnGraceDistSq;
-			if (!facingCam || !inFrontOfCam) {
-				entry.IsVisibleFront = false;
-				CancelWarmUp(entry);
-				entry.Proxy.SetVisible(false);
-				SetLiveScreenActive(entry, false);
-				UpdateRaycasterState(entry);
-				return;
-			}
+		if (!pinned && IsCulledByFacing(entry, toScreen, camForward, distSq)) {
+			HideBackfacingEntry(entry);
+			return;
 		}
 
 		entry.IsVisibleFront = true;
-
 		if (band <= ScreenLodBand.LiveView) {
-			if (pinned) {
-				entry.LiveScore = -1f;
-			} else {
-				float invDist = distSq > 0.0001f ? Mathf.Sqrt(distSq) : 0.01f;
-				float viewAlignmentCos = Vector3.Dot(camForward, toScreen / invDist);
-				entry.LiveScore = ScreenLodMath.ComputeLiveScore(
-					distSq,
-					viewAlignmentCos,
-					entry.LiveSizeScale,
-					wasLive: entry.CurrentLod <= ScreenLodBand.LiveView
-				);
-			}
+			entry.LiveScore = ComputeEntryLiveScore(entry, pinned, distSq, camForward, toScreen);
 		}
 	}
 
+	/// <summary>Pins a handheld screen held in the local player's hand to <see cref="ScreenLodBand.InteractiveLive"/>.</summary>
+	private static void ApplyHeldInHandState(TrackedScreen entry) {
+		ScreenLodCapturePipeline.CancelWarmUp(entry);
+		entry.LastDistSq = 0f;
+		entry.DesiredBand = ScreenLodBand.InteractiveLive;
+		entry.IsVisibleFront = true;
+		entry.PinnedLive = true;
+		entry.LiveScore = -2f;
+	}
+
+	/// <summary>Returns <c>true</c> when aim, UI focus, or a custom predicate pins <paramref name="entry"/> live.</summary>
+	private static bool IsPinnedLive(TrackedScreen entry, float distSq) {
+		return (ReferenceEquals(entry, _aimedEntry) && distSq <= InteractRaycastDistSq * 1.25f)
+			|| entry.HasActiveUiSelection()
+			|| entry.EvaluateCustomPinnedLive();
+	}
+
+	/// <summary>Returns <c>true</c> when a screen faces away from or sits behind the camera beyond turn grace.</summary>
+	private static bool IsCulledByFacing(TrackedScreen entry, Vector3 toScreen, Vector3 camForward, float distSq) {
+		bool facingCam = Vector3.Dot(entry.ScreenRect.forward, toScreen) > -0.15f;
+		bool inFrontOfCam = Vector3.Dot(camForward, toScreen) > 0f || distSq <= NearTurnGraceDistSq;
+		return !facingCam || !inFrontOfCam;
+	}
+
+	/// <summary>Hides both proxy and live canvas for a back-facing or behind-camera screen.</summary>
+	private static void HideBackfacingEntry(TrackedScreen entry) {
+		entry.IsVisibleFront = false;
+		ScreenLodCapturePipeline.CancelWarmUp(entry);
+		entry.Proxy.SetVisible(false);
+		entry.SetLiveScreenActive(false);
+		entry.UpdateRaycasterState(_aimedEntry, InteractRaycastDistSq);
+	}
+
+	/// <summary>Computes the live-budget priority score (lower is higher priority) for a front-facing live candidate.</summary>
+	private static float ComputeEntryLiveScore(
+		TrackedScreen entry,
+		bool pinned,
+		float distSq,
+		Vector3 camForward,
+		Vector3 toScreen
+	) {
+		if (pinned) {
+			return -1f;
+		}
+
+		float dist = distSq > 0.0001f ? Mathf.Sqrt(distSq) : 0.01f;
+		float viewAlignmentCos = Vector3.Dot(camForward, toScreen / dist);
+		return ScreenLodMath.ComputeLiveScore(
+			distSq,
+			viewAlignmentCos,
+			entry.LiveSizeScale,
+			wasLive: entry.CurrentLod <= ScreenLodBand.LiveView
+		);
+	}
+
+	/// <summary>
+	/// Promotes the highest-priority live candidates within <see cref="EffectiveLodSettings.MaxLiveScreens"/> and
+	/// demotes overflow candidates to the proxy queue.
+	/// </summary>
 	private static void ApplyLiveBudget(EffectiveLodSettings settings) {
 		int count = _liveCandidates.Count;
 		if (count == 0) return;
@@ -320,7 +247,7 @@ internal sealed partial class ScreenLodManager {
 		if (count <= budget) {
 			for (int i = 0; i < count; i++) {
 				TrackedScreen entry = _liveCandidates[i];
-				CancelWarmUp(entry);
+				ScreenLodCapturePipeline.CancelWarmUp(entry);
 				ApplyLiveLod(entry, entry.DesiredBand);
 			}
 			return;
@@ -330,105 +257,12 @@ internal sealed partial class ScreenLodManager {
 		for (int i = 0; i < count; i++) {
 			TrackedScreen entry = _liveCandidates[i];
 			if (i < budget || entry.PinnedLive) {
-				CancelWarmUp(entry);
+				ScreenLodCapturePipeline.CancelWarmUp(entry);
 				ApplyLiveLod(entry, entry.DesiredBand);
 			} else {
 				// Peripheral candidate exceeds live budget; demote to ProxyHi.
 				_proxyVisibleEntries.Add(entry);
 			}
-		}
-	}
-
-	private static void ProcessVisibleProxiesAndScheduleCaptures(EffectiveLodSettings settings, float now) {
-		int count = _proxyVisibleEntries.Count;
-		if (count == 0) return;
-
-		_firstCaptureCandidates.Clear();
-		_periodicCaptureCandidates.Clear();
-
-		float distMult = settings.DistanceMultiplier;
-
-		for (int i = 0; i < count; i++) {
-			TrackedScreen entry = _proxyVisibleEntries[i];
-			ScreenLodBand targetLod = entry.DesiredBand <= ScreenLodBand.LiveView ? ScreenLodBand.ProxyHi : entry.DesiredBand;
-			LodProfile profile = GetProfile(entry);
-
-			int desiredRes = ScreenLodMath.ComputeDesiredProxyResolution(
-				entry.Computer != null || (entry.IsCustom && entry.CustomProfileKind == (int)ScreenLodCustomProfile.Console),
-				entry.PhysicalSizeScale,
-				profile,
-				targetLod,
-				settings
-			);
-
-			if (entry.WarmUp == WarmUpStage.None) {
-				bool needsFirstOrResize = !entry.Proxy.HasValidTexture || entry.DesiredProxyResolution != desiredRes;
-				if (needsFirstOrResize) {
-					entry.PendingCaptureResolution = desiredRes;
-					_firstCaptureCandidates.Add(entry);
-				} else if (now >= entry.NextRefreshTime) {
-					entry.PendingCaptureResolution = desiredRes;
-					_periodicCaptureCandidates.Add(entry);
-				}
-			}
-
-			if (entry.WarmUp != WarmUpStage.None) {
-				entry.CurrentLod = targetLod;
-				UpdateRaycasterState(entry);
-				continue;
-			}
-
-			if (!entry.Proxy.HasValidTexture) {
-				entry.CurrentLod = targetLod;
-				// Keep already-live screens visible until their immediate snapshot completes; keep dormant screens off
-				// when live budget is saturated so entering a dense base does not pop 100 canvases on at once.
-				if (_liveCandidates.Count >= settings.MaxLiveScreens && entry.ScreenObject != null && !entry.ScreenObject.activeSelf) {
-					SetLiveScreenActive(entry, false);
-				}
-				UpdateRaycasterState(entry);
-				continue;
-			}
-
-			float alpha = 1f;
-			if (targetLod == ScreenLodBand.ProxyLoFade) {
-				float scale = entry.PhysicalSizeScale * distMult;
-				float fadeStart = profile.Lod3FadeStart * scale;
-				float fadeEnd = profile.Lod3End * scale;
-				if (entry.LastDistSq > fadeStart * fadeStart) {
-					entry.InFadeRamp = true;
-					alpha = ScreenLodMath.ComputeFadeAlpha(entry.LastDistSq, fadeStart, fadeEnd);
-				}
-			}
-
-			ScreenProxyRenderer.SyncAndShow(entry.Proxy, entry.ScreenRect, alpha);
-			entry.CurrentLod = targetLod;
-			SetLiveScreenActive(entry, false);
-			UpdateRaycasterState(entry);
-		}
-
-		int availableSlots = settings.MaxCapturesPerFrame - _activeWarmUps.Count;
-		if (availableSlots <= 0) {
-			return;
-		}
-
-		if (_firstCaptureCandidates.Count > 1) {
-			_firstCaptureCandidates.Sort(DistSqComparer.Instance);
-		}
-		for (int i = 0; i < _firstCaptureCandidates.Count && availableSlots > 0; i++) {
-			StartWarmUp(_firstCaptureCandidates[i]);
-			availableSlots--;
-		}
-
-		if (availableSlots <= 0 || _periodicCaptureCandidates.Count == 0) {
-			return;
-		}
-
-		if (_periodicCaptureCandidates.Count > 1) {
-			_periodicCaptureCandidates.Sort(RefreshTimeComparer.Instance);
-		}
-		for (int i = 0; i < _periodicCaptureCandidates.Count && availableSlots > 0; i++) {
-			StartWarmUp(_periodicCaptureCandidates[i]);
-			availableSlots--;
 		}
 	}
 }

@@ -17,6 +17,7 @@ internal readonly struct EffectiveLodSettings : IEquatable<EffectiveLodSettings>
 	public readonly int MaxLargeProxyResolution;
 	public readonly bool AdaptiveRefreshBackoff;
 
+	/// <summary>Initialises an immutable snapshot of resolved Screen LOD settings.</summary>
 	public EffectiveLodSettings(
 		bool enabled,
 		int maxLiveScreens,
@@ -45,8 +46,10 @@ internal readonly struct EffectiveLodSettings : IEquatable<EffectiveLodSettings>
 		&& MaxLargeProxyResolution == other.MaxLargeProxyResolution
 		&& AdaptiveRefreshBackoff == other.AdaptiveRefreshBackoff;
 
+	/// <inheritdoc />
 	public override bool Equals(object obj) => obj is EffectiveLodSettings other && Equals(other);
 
+	/// <inheritdoc />
 	public override int GetHashCode() {
 		unchecked {
 			int hash = Enabled ? 1 : 0;
@@ -99,6 +102,7 @@ internal readonly struct LodProfile {
 	public readonly int ProxyHiRes;
 	public readonly float ProxyHiRefreshSeconds;
 
+	/// <summary>Initialises a distance, hysteresis, and proxy profile for a screen class.</summary>
 	public LodProfile(
 		float lod0End,
 		float lod1End,
@@ -444,8 +448,9 @@ internal static class ScreenLodMath {
 	public static float ComputeLiveScore(float distSq, float viewAlignmentCos, float liveSizeScale, bool wasLive) {
 		float cos = viewAlignmentCos > 0f ? viewAlignmentCos : 0f;
 		float alignWeight = 0.35f + 0.65f * cos * cos;
+		float safeScale = liveSizeScale > 0.01f ? liveSizeScale : 0.01f;
 		float hysteresisWeight = wasLive ? 0.85f : 1.0f;
-		return (distSq / (alignWeight * liveSizeScale)) * hysteresisWeight;
+		return (distSq / (alignWeight * safeScale)) * hysteresisWeight;
 	}
 
 	/// <summary>Computes the linear fade-out alpha for a <see cref="ScreenLodBand.ProxyLoFade"/> screen.</summary>
@@ -459,6 +464,9 @@ internal static class ScreenLodMath {
 
 	/// <summary>Computes the physical size distance multiplier (<c>1..3x</c>) for oversized screens.</summary>
 	public static float ComputeSizeScale(float worldWidth, float worldHeight) {
+		if (float.IsNaN(worldWidth) || float.IsNaN(worldHeight) || float.IsInfinity(worldWidth) || float.IsInfinity(worldHeight)) {
+			return 1f;
+		}
 		float maxDimMetres = Math.Max(Math.Abs(worldWidth), Math.Abs(worldHeight));
 		if (maxDimMetres <= 0.55f) return 1f;
 		return Clamp(maxDimMetres / 0.50f, 1f, 3.0f);
@@ -498,7 +506,11 @@ internal static class ScreenLodMath {
 	) {
 		texW = 0;
 		texH = 0;
-		if (maxAxisResolution < 32 || worldW < 0.02f || worldH < 0.02f) {
+		if (maxAxisResolution < 32
+			|| !(worldW >= 0.02f)
+			|| !(worldH >= 0.02f)
+			|| float.IsInfinity(worldW)
+			|| float.IsInfinity(worldH)) {
 			return false;
 		}
 

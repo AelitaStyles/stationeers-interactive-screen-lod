@@ -6,7 +6,7 @@
 	<ModID>interactive-screen-lod</ModID>
 	<Name>Interactive Screen LOD</Name>
 	<Author>Snowy</Author>
-	<Version>1.1.0</Version>
+	<Version>1.1.1</Version>
 	<Description>[h1]Interactive Screen LOD[/h1]
 
 		Keeps Consoles, Computers, Laptops, and Tablets visible from across the room while improving frame rates in screen-heavy bases.
@@ -34,6 +34,11 @@
 		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 1.1.1:[/h3]
+		[list]
+		[*]Minor backend changes
+		[/list]
+
 		[h3]Version 1.1.0:[/h3]
 		[list]
 		[*]Added support for modded screens on fabricators, analysers, and custom devices

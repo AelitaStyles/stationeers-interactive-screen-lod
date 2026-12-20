@@ -1,0 +1,23 @@
+root = true
+
+[*.cs]
+indent_style = tab
+
+# Complexity & bug-prone smell guardrails (hard build errors)
+dotnet_diagnostic.CA1502.severity = error
+dotnet_diagnostic.CA1505.severity = error
+dotnet_diagnostic.CA1506.severity = error
+dotnet_diagnostic.S3776.severity = error
+dotnet_diagnostic.S1144.severity = error
+dotnet_diagnostic.S1481.severity = error
+dotnet_diagnostic.S2583.severity = error
+
+# Production code targets net48 where System.Threading.Lock does not exist
+dotnet_diagnostic.S9422.severity = none
+
+# Generated / decompiled reference code excluded from analysis
+[**/VersionInfo.g.cs]
+generated_code = true
+
+[Game/**]
+generated_code = true
