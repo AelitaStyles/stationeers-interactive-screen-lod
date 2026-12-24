@@ -109,9 +109,7 @@ internal static class ScreenUiFingerprint {
 		hash = ScreenLodMath.Mix(hash, sp != null ? sp.GetInstanceID() : 0);
 		hash = ScreenLodMath.Mix(hash, Mathf.RoundToInt(img.fillAmount * 1000f));
 		Texture mainTex = img.mainTexture;
-		if (mainTex != null) {
-			hash = ScreenLodMath.Mix(hash, unchecked((int)mainTex.updateCount));
-		}
+		hash = ScreenLodMath.Mix(hash, mainTex != null ? unchecked((int)mainTex.updateCount) : 0);
 		return hash;
 	}
 
@@ -123,6 +121,8 @@ internal static class ScreenUiFingerprint {
 		if (tex != null) {
 			hash = ScreenLodMath.Mix(hash, tex.GetInstanceID());
 			hash = ScreenLodMath.Mix(hash, unchecked((int)tex.updateCount));
+		} else {
+			hash = ScreenLodMath.Mix(hash, 0);
 		}
 		Rect uv = raw.uvRect;
 		hash = ScreenLodMath.Mix(hash, Mathf.RoundToInt(uv.x * 1000f));

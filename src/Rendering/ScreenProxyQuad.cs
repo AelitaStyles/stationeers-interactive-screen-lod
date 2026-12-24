@@ -13,6 +13,10 @@ namespace ScreenLod;
 /// bindings for distant screen snapshot proxies.
 /// </summary>
 internal static class ScreenProxyQuad {
+	// Place proxy quads 0.5 mm proud of the canvas plane in world metres so placement stays invariant
+	// across vanilla (~0.001) and custom WorldSpace canvas Z scales (including localScale.z = 1).
+	private const float ProxyForwardOffsetMetres = 0.0005f;
+
 	private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
 	private static readonly int ColorId = Shader.PropertyToID("_Color");
 
@@ -137,7 +141,7 @@ internal static class ScreenProxyQuad {
 		Transform st = rectTf.transform;
 		return st.position != proxy.LastSyncPos
 			|| st.rotation != proxy.LastSyncRot
-			|| rectTf.rect.size != proxy.LastSyncSize
+			|| rectTf.rect != proxy.LastSyncRect
 			|| st.lossyScale != proxy.LastSyncScale;
 	}
 
@@ -175,19 +179,19 @@ internal static class ScreenProxyQuad {
 		Transform st = rectTf.transform;
 		Transform pt = proxy.Go.transform;
 
-		Vector3 localCentre = new(rect.center.x, rect.center.y, -0.5f);
-		pt.position = st.TransformPoint(localCentre);
+		Vector3 worldCentre = st.TransformPoint(new Vector3(rect.center.x, rect.center.y, 0f));
+		pt.position = worldCentre - st.forward * ProxyForwardOffsetMetres;
 		pt.rotation = st.rotation;
 
 		Vector3 lossy = st.lossyScale;
 		Vector3 parentScale = pt.parent != null ? pt.parent.lossyScale : Vector3.one;
-		float sx = Mathf.Abs(parentScale.x) > 0.0001f ? (rect.width * lossy.x) / parentScale.x : rect.width;
-		float sy = Mathf.Abs(parentScale.y) > 0.0001f ? (rect.height * lossy.y) / parentScale.y : rect.height;
+		float sx = Mathf.Abs(parentScale.x) > 0.0001f ? (rect.width * lossy.x) / parentScale.x : 0f;
+		float sy = Mathf.Abs(parentScale.y) > 0.0001f ? (rect.height * lossy.y) / parentScale.y : 0f;
 		pt.localScale = new Vector3(sx, sy, 1f);
 
 		proxy.LastSyncPos = st.position;
 		proxy.LastSyncRot = st.rotation;
-		proxy.LastSyncSize = rect.size;
+		proxy.LastSyncRect = rect;
 		proxy.LastSyncScale = lossy;
 		proxy.TransformSynced = true;
 	}

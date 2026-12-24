@@ -276,7 +276,11 @@ internal static class ScreenLodCapturePipeline {
 			return;
 		}
 
-		if (!entry.Proxy.HasValidTexture) {
+		if (entry.Proxy.HasValidTexture && !entry.Proxy.IsReady) {
+			ScreenProxyQuad.EnsureProxyObjects(entry.Proxy, entry.Owner, entry.ScreenRect, entry.ScreenObject);
+		}
+
+		if (!entry.Proxy.IsReady) {
 			HandleUncapturedProxyEntry(entry, targetLod, liveCandidateCount, aimedEntry, interactRaycastDistSq, settings);
 			return;
 		}
@@ -294,7 +298,15 @@ internal static class ScreenLodCapturePipeline {
 			return;
 		}
 
-		if (!entry.Proxy.HasValidTexture || entry.DesiredProxyResolution != desiredRes) {
+		if (!entry.Proxy.HasValidTexture) {
+			if (now >= entry.NextRefreshTime) {
+				entry.PendingCaptureResolution = desiredRes;
+				_firstCaptureCandidates.Add(entry);
+			}
+			return;
+		}
+
+		if (entry.DesiredProxyResolution != desiredRes) {
 			entry.PendingCaptureResolution = desiredRes;
 			_firstCaptureCandidates.Add(entry);
 		} else if (now >= entry.NextRefreshTime) {

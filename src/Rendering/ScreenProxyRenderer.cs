@@ -33,8 +33,8 @@ internal sealed class ScreenProxy {
 	public Vector3 LastSyncPos;
 	/// <summary>Source rotation at the last pose sync.</summary>
 	public Quaternion LastSyncRot;
-	/// <summary>Source rect size at the last pose sync.</summary>
-	public Vector2 LastSyncSize;
+	/// <summary>Source rect (position and size) at the last pose sync.</summary>
+	public Rect LastSyncRect;
 	/// <summary>Source lossy scale at the last pose sync.</summary>
 	public Vector3 LastSyncScale;
 
@@ -42,6 +42,11 @@ internal sealed class ScreenProxy {
 	/// Returns <c>true</c> when the proxy owns a created GPU render texture.
 	/// </summary>
 	public bool HasValidTexture => Texture != null && Texture.IsCreated();
+
+	/// <summary>
+	/// Returns <c>true</c> when the proxy has both a live quad renderer and a valid GPU render texture.
+	/// </summary>
+	public bool IsReady => HasValidTexture && Go != null && Renderer != null;
 
 	/// <summary>
 	/// Toggles proxy quad visibility via <see cref="MeshRenderer.enabled"/> to avoid GameObject hierarchy churn.

@@ -4,6 +4,7 @@
 using Assets.Scripts;
 using Assets.Scripts.Serialization;
 using BepInEx.Configuration;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace ScreenLod;
@@ -13,6 +14,16 @@ namespace ScreenLod;
 /// proxy resolutions with Stationeers' vanilla graphics settings presets.
 /// </summary>
 internal static class ScreenLodConfig {
+	private static readonly EffectiveLodSettings DefaultSettings = new(
+		enabled: true,
+		maxLiveScreens: 16,
+		maxCapturesPerFrame: 2,
+		distanceMultiplier: 1.0f,
+		resolutionScale: 1.0f,
+		maxLargeProxyResolution: 512,
+		adaptiveRefreshBackoff: true
+	);
+
 	private static ConfigFile _configFile;
 	private static ConfigEntry<bool> _enabled;
 	private static ConfigEntry<bool> _followVanillaGraphics;
@@ -24,15 +35,7 @@ internal static class ScreenLodConfig {
 	/// <summary>
 	/// Current resolved LOD budgets, distance multiplier, and proxy resolution settings.
 	/// </summary>
-	public static EffectiveLodSettings Current { get; private set; } = new(
-		enabled: true,
-		maxLiveScreens: 16,
-		maxCapturesPerFrame: 2,
-		distanceMultiplier: 1.0f,
-		resolutionScale: 1.0f,
-		maxLargeProxyResolution: 512,
-		adaptiveRefreshBackoff: true
-	);
+	public static EffectiveLodSettings Current { get; private set; } = DefaultSettings;
 
 	/// <summary>
 	/// Binds configuration entries and computes initial effective settings.
@@ -106,6 +109,7 @@ internal static class ScreenLodConfig {
 		_maxLiveScreensOverride = null;
 		_maxCapturesPerFrameOverride = null;
 		_adaptiveRefreshBackoff = null;
+		Current = DefaultSettings;
 	}
 
 	/// <summary>
@@ -128,81 +132,35 @@ internal static class ScreenLodConfig {
 	/// Combines BepInEx config values with current vanilla graphics presets and notifies <see cref="ScreenLodManager"/> on changes.
 	/// </summary>
 	private static void Recompute(bool notifyManager) {
-		bool enabled = ReadConfig(_enabled, true);
-		bool followVanilla = ReadConfig(_followVanillaGraphics, true);
-		float userDistScale = ReadConfig(_distanceScale, 1.0f);
-		int liveOverride = ReadConfig(_maxLiveScreensOverride, 0);
-		int capturesOverride = ReadConfig(_maxCapturesPerFrameOverride, 0);
-		bool adaptiveBackoff = ReadConfig(_adaptiveRefreshBackoff, true);
+		bool enabled = ConfigHelper.Read(_enabled, true);
+		bool followVanilla = !GameManager.IsBatchMode && ConfigHelper.Read(_followVanillaGraphics, true);
+		float userDistScale = ConfigHelper.Read(_distanceScale, 1.0f);
+		int liveOverride = ConfigHelper.Read(_maxLiveScreensOverride, 0);
+		int capturesOverride = ConfigHelper.Read(_maxCapturesPerFrameOverride, 0);
+		bool adaptiveBackoff = ConfigHelper.Read(_adaptiveRefreshBackoff, true);
 
-		ResolveVanillaPresets(
-			followVanilla,
-			out int autoMaxLive,
-			out int autoMaxCaptures,
-			out float vanillaDistFactor,
-			out float resScale,
-			out int maxLargeRes
-		);
+		Settings.SettingData data = followVanilla ? Settings.CurrentData : null;
+		int fallbackQuality = followVanilla ? QualitySettings.GetQualityLevel() : 4;
+		int fallbackMipLimit = followVanilla ? QualitySettings.masterTextureLimit : 0;
 
-		EffectiveLodSettings next = ScreenLodMath.BuildEffectiveSettings(
+		EffectiveLodSettings next = ScreenLodMath.ComputeEffectiveSettings(
 			enabled: enabled,
+			followVanilla: followVanilla,
 			userDistanceScale: userDistScale,
 			maxLiveOverride: liveOverride,
 			maxCapturesOverride: capturesOverride,
 			adaptiveRefreshBackoff: adaptiveBackoff,
-			autoMaxLive: autoMaxLive,
-			autoMaxCaptures: autoMaxCaptures,
-			vanillaDistanceFactor: vanillaDistFactor,
-			resolutionScale: resScale,
-			maxLargeProxyResolution: maxLargeRes
+			graphicQuality: data?.GraphicQuality,
+			fallbackQualityLevel: fallbackQuality,
+			renderDistance: data?.RenderDistance,
+			textureQuality: data?.TextureQuality,
+			fallbackMipLimit: fallbackMipLimit
 		);
 
 		EffectiveLodSettings prev = Current;
 		Current = next;
 		if (notifyManager && !prev.Equals(next)) {
 			ScreenLodManager.OnSettingsChanged(prev, next);
-		}
-	}
-
-	/// <summary>
-	/// Reads a bound configuration entry or returns <paramref name="fallback"/> when unbound.
-	/// </summary>
-	private static T ReadConfig<T>(ConfigEntry<T> entry, T fallback) => Stationeers.ModKit.ConfigHelper.Read(entry, fallback);
-
-	/// <summary>
-	/// Resolves automatic live/capture budgets, render distance multiplier, and proxy texture resolution
-	/// from Stationeers' vanilla graphics presets when <paramref name="followVanilla"/> is enabled.
-	/// </summary>
-	private static void ResolveVanillaPresets(
-		bool followVanilla,
-		out int autoMaxLive,
-		out int autoMaxCaptures,
-		out float vanillaDistFactor,
-		out float resScale,
-		out int maxLargeRes
-	) {
-		autoMaxLive = 16;
-		autoMaxCaptures = 2;
-		vanillaDistFactor = 1.0f;
-		resScale = 1.0f;
-		maxLargeRes = 512;
-
-		if (!followVanilla || GameManager.IsBatchMode) {
-			return;
-		}
-
-		Settings.SettingData data = Settings.CurrentData;
-		string graphicQuality = data != null ? data.GraphicQuality : null;
-		string renderDistance = data != null ? data.RenderDistance : null;
-		string textureQuality = data != null ? data.TextureQuality : null;
-
-		if (!ScreenLodMath.TryResolveQualityBudgets(graphicQuality, out autoMaxLive, out autoMaxCaptures)) {
-			ScreenLodMath.ResolveQualityBudgetsFromLevel(QualitySettings.GetQualityLevel(), out autoMaxLive, out autoMaxCaptures);
-		}
-		vanillaDistFactor = ScreenLodMath.ResolveRenderDistanceFactor(renderDistance);
-		if (!ScreenLodMath.TryResolveTextureQuality(textureQuality, out resScale, out maxLargeRes)) {
-			int mipLimit = QualitySettings.masterTextureLimit;
-			ScreenLodMath.ResolveTextureQualityFromMipLimit(mipLimit, out resScale, out maxLargeRes);
 		}
 	}
 }

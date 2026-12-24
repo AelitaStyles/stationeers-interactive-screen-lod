@@ -10,31 +10,29 @@ using Assets.Scripts.Objects.Items;
 using Stationeers.ModKit;
 using UnityEngine;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 namespace ScreenLod;
 
 /// <summary>
-/// Manages LOD visibility, the live-canvas budget, aim-gated raycasting, and two-phase snapshot proxy
-/// captures for in-world <see cref="Computer"/>, <see cref="Assets.Scripts.Objects.Electrical.Console"/>,
-/// <see cref="Laptop"/>, and <see cref="Tablet"/> screens.
+/// Tracks registered in-world <see cref="Computer"/>, <see cref="Assets.Scripts.Objects.Electrical.Console"/>,
+/// <see cref="Laptop"/>, <see cref="Tablet"/>, and custom mod screens and dispatches state, aim, and settings updates.
 /// </summary>
-internal static partial class ScreenLodManager {
-	// Matches vanilla Computer.GRAPHICS_RAYCAST_SQR_RANGE (4 m).
-	private const float InteractRaycastDistSq = 16f;
-	// 1.5 m proximity grace so spinning around right at a console feels instantaneous.
-	private const float NearTurnGraceDistSq = 2.25f;
-	// Base radius within which screens stay in the per-frame Hot tier.
-	private const float BaseHotZoneRadius = 26f;
+internal static class ScreenLodManager {
+	/// <summary>Matches vanilla <c>Computer.GRAPHICS_RAYCAST_SQR_RANGE</c> (4 m).</summary>
+	internal const float InteractRaycastDistSq = 16f;
 
-	private static ScreenLodRunner _instance;
+	private static readonly SingletonHost<ScreenLodRunner> RunnerHost = new("ScreenLod_Manager");
 	private static readonly Dictionary<Thing, TrackedScreen> _tracked = new();
 	private static readonly List<TrackedScreen> _trackedList = new();
-	private static readonly List<TrackedScreen> _liveCandidates = new(64);
-	private static readonly List<TrackedScreen> _proxyVisibleEntries = new(128);
 
 	private static Thing _aimedThing;
 	private static TrackedScreen _aimedEntry;
+
+	/// <summary>Dense list of currently tracked screens for frame evaluation.</summary>
+	internal static List<TrackedScreen> TrackedList => _trackedList;
+
+	/// <summary>Currently aimed tracked screen, or <c>null</c>.</summary>
+	internal static TrackedScreen AimedEntry => _aimedEntry;
 
 	/// <summary>
 	/// Registers a <see cref="Computer"/> or <see cref="Assets.Scripts.Objects.Electrical.Console"/> screen for LOD management.
@@ -163,13 +161,14 @@ internal static partial class ScreenLodManager {
 			return;
 		}
 
-		bool resChanged = !Mathf.Approximately(previous.ResolutionScale, current.ResolutionScale)
+		bool resChanged = !ScreenLodMath.Approximately(previous.ResolutionScale, current.ResolutionScale)
 			|| previous.MaxLargeProxyResolution != current.MaxLargeProxyResolution;
+		bool reenabled = !previous.Enabled;
 
 		for (int i = 0; i < _trackedList.Count; i++) {
 			TrackedScreen entry = _trackedList[i];
 			entry.DirtyImmediate = true;
-			if (resChanged) {
+			if (resChanged || reenabled) {
 				entry.NextRefreshTime = 0f;
 			}
 			entry.UpdateRaycasterState(_aimedEntry, InteractRaycastDistSq);
@@ -180,11 +179,19 @@ internal static partial class ScreenLodManager {
 	/// Destroys all tracked proxies, shared capture resources, and the runner object.
 	/// </summary>
 	public static void ClearSessionState() {
+		ScreenLodCapturePipeline.UnsubscribePostRender();
 		CleanupAllTracked();
-		if (_instance != null) {
-			ScreenLodRunner runner = _instance;
-			_instance = null;
-			Object.Destroy(runner.gameObject);
+		RunnerHost.Destroy();
+	}
+
+	/// <summary>
+	/// Unsubscribes camera callbacks and releases tracked proxies when the active runner is destroyed externally.
+	/// </summary>
+	internal static void OnRunnerDestroyed(ScreenLodRunner runner) {
+		ScreenLodCapturePipeline.UnsubscribePostRender();
+		if (ReferenceEquals(RunnerHost.Instance, runner)) {
+			RunnerHost.NotifyDestroyed(runner);
+			CleanupAllTracked();
 		}
 	}
 
@@ -254,7 +261,7 @@ internal static partial class ScreenLodManager {
 			return false;
 		}
 
-		EnsureRunner();
+		RunnerHost.GetOrCreate();
 		TrackedScreen entry = new() {
 			Owner = owner,
 			Computer = computer,
@@ -297,7 +304,9 @@ internal static partial class ScreenLodManager {
 
 		if (entry.Computer != null) {
 			entry.Computer._humanInZone = true;
-			entry.Computer.EnableAppropriateScreen();
+			if (entry.Computer.Screen != null) {
+				entry.Computer.EnableAppropriateScreen();
+			}
 		} else if (entry.IsCustom) {
 			entry.ScreenObject.SetActive(entry.CanRenderScreen());
 		}
@@ -351,8 +360,9 @@ internal static partial class ScreenLodManager {
 	/// </summary>
 	private static void ApplyImmediateDirtyState(TrackedScreen entry) {
 		if (!entry.CanRenderScreen()) {
-			SetCulled(entry);
-		} else if (entry.CurrentLod >= ScreenLodBand.ProxyHi && !entry.IsWarmingUp && entry.Proxy.HasValidTexture) {
+			ScreenLodEvaluator.SetCulled(entry, _aimedEntry);
+		} else if ((entry.CurrentLod == ScreenLodBand.Culled && !entry.IsHeldInLocalHand())
+			|| (entry.CurrentLod >= ScreenLodBand.ProxyHi && !entry.IsWarmingUp && (entry.Proxy.IsReady || !entry.IsVisibleFront))) {
 			entry.SetLiveScreenActive(false);
 		}
 	}
@@ -372,7 +382,8 @@ internal static partial class ScreenLodManager {
 	}
 
 	/// <summary>
-	/// Promotes the currently aimed screen to <see cref="ScreenLodBand.InteractiveLive"/> and refreshes its raycaster.
+	/// Promotes the currently aimed screen to <see cref="ScreenLodBand.InteractiveLive"/> when within
+	/// interaction reach and refreshes its raycaster synchronously.
 	/// </summary>
 	private static void PromoteAimedEntry() {
 		if (_aimedEntry == null || !_aimedEntry.IsValidForEvaluation) {
@@ -380,15 +391,17 @@ internal static partial class ScreenLodManager {
 		}
 
 		_aimedEntry.DirtyImmediate = true;
-		if (_aimedEntry.CanRenderScreen()) {
-			_aimedEntry.CanRender = true;
-			if (_aimedEntry.LastDistSq > InteractRaycastDistSq && Camera.main != null) {
-				_aimedEntry.LastDistSq = (_aimedEntry.ScreenRect.position - Camera.main.transform.position).sqrMagnitude;
-			}
-			ScreenLodCapturePipeline.CancelWarmUp(_aimedEntry);
-			ApplyLiveLod(_aimedEntry, ScreenLodBand.InteractiveLive);
+		if (Camera.main != null) {
+			_aimedEntry.LastDistSq = (_aimedEntry.ScreenRect.position - Camera.main.transform.position).sqrMagnitude;
 		}
-		_aimedEntry.UpdateRaycasterState(_aimedEntry, InteractRaycastDistSq);
+
+		bool withinInteractReach = _aimedEntry.LastDistSq <= InteractRaycastDistSq * 1.25f || _aimedEntry.IsHeldInLocalHand();
+		if (withinInteractReach && _aimedEntry.CanRenderScreen()) {
+			_aimedEntry.CanRender = true;
+			ScreenLodEvaluator.ApplyLiveLod(_aimedEntry, ScreenLodBand.InteractiveLive, _aimedEntry);
+		} else {
+			_aimedEntry.UpdateRaycasterState(_aimedEntry, InteractRaycastDistSq);
+		}
 	}
 
 	/// <summary>
@@ -396,8 +409,7 @@ internal static partial class ScreenLodManager {
 	/// </summary>
 	private static void CleanupAllTracked() {
 		ScreenLodCapturePipeline.Clear(clearCamera: true);
-		_liveCandidates.Clear();
-		_proxyVisibleEntries.Clear();
+		ScreenLodEvaluator.ClearBuffers();
 		_aimedThing = null;
 		_aimedEntry = null;
 
@@ -414,8 +426,7 @@ internal static partial class ScreenLodManager {
 	/// </summary>
 	private static void DisableAndRestoreVanilla() {
 		ScreenLodCapturePipeline.Clear(clearCamera: false);
-		_liveCandidates.Clear();
-		_proxyVisibleEntries.Clear();
+		ScreenLodEvaluator.ClearBuffers();
 
 		for (int i = 0; i < _trackedList.Count; i++) {
 			TrackedScreen entry = _trackedList[i];
@@ -428,7 +439,7 @@ internal static partial class ScreenLodManager {
 	/// <summary>
 	/// Removes the entry at <paramref name="index"/> in O(1) via swap-remove and destroys its proxy.
 	/// </summary>
-	private static void RemoveTrackedAt(int index) {
+	internal static void RemoveTrackedAt(int index) {
 		if (index < 0 || index >= _trackedList.Count) return;
 
 		TrackedScreen entry = _trackedList[index];
@@ -453,15 +464,5 @@ internal static partial class ScreenLodManager {
 		}
 		_trackedList.RemoveAt(lastIndex);
 		entry.ListIndex = -1;
-	}
-
-	/// <summary>
-	/// Lazily creates the persistent runner <see cref="GameObject"/> driving <c>LateUpdate</c> and <c>Camera.onPostRender</c>.
-	/// </summary>
-	private static void EnsureRunner() {
-		if (_instance != null) return;
-		GameObject go = new("ScreenLod_Manager");
-		Object.DontDestroyOnLoad(go);
-		_instance = go.AddComponent<ScreenLodRunner>();
 	}
 }

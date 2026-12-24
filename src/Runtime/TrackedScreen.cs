@@ -164,6 +164,7 @@ internal sealed class TrackedScreen {
 		return held != null
 			&& held.ParentSlot != null
 			&& held.ParentSlot.IsHandSlot
+			&& InventoryManager.ParentHuman != null
 			&& ReferenceEquals(held.RootParentHuman, InventoryManager.ParentHuman);
 	}
 
@@ -207,7 +208,9 @@ internal sealed class TrackedScreen {
 		if (Computer != null) {
 			if (Computer._humanInZone != active) {
 				Computer._humanInZone = active;
-				Computer.EnableAppropriateScreen();
+				if (Computer.Screen != null) {
+					Computer.EnableAppropriateScreen();
+				}
 			} else if (ScreenObject != null && ScreenObject.activeSelf != active) {
 				ScreenObject.SetActive(active);
 			}
@@ -222,7 +225,9 @@ internal sealed class TrackedScreen {
 
 		if (Computer != null) {
 			Computer._humanInZone = true;
-			Computer.EnableAppropriateScreen();
+			if (Computer.Screen != null) {
+				Computer.EnableAppropriateScreen();
+			}
 		} else if (Laptop != null && ScreenObject != null) {
 			ScreenObject.SetActive(Laptop.ShowComputerScreen);
 		} else if (Tablet != null) {

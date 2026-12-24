@@ -9,12 +9,19 @@ namespace ScreenLod;
 /// Immutable snapshot of resolved Screen LOD budgets, distance scaling, and capture quality.
 /// </summary>
 internal readonly struct EffectiveLodSettings : IEquatable<EffectiveLodSettings> {
+	/// <summary>Whether Screen LOD culling and snapshot proxies are enabled.</summary>
 	public readonly bool Enabled;
+	/// <summary>Maximum number of simultaneous live screens before peripheral screens demote to proxies.</summary>
 	public readonly int MaxLiveScreens;
+	/// <summary>Maximum number of proxy snapshot captures scheduled per frame.</summary>
 	public readonly int MaxCapturesPerFrame;
+	/// <summary>Combined distance multiplier from vanilla render distance and user configuration.</summary>
 	public readonly float DistanceMultiplier;
+	/// <summary>Proxy texture resolution multiplier derived from vanilla texture quality.</summary>
 	public readonly float ResolutionScale;
+	/// <summary>Upper axis resolution limit for oversized console proxy snapshots.</summary>
 	public readonly int MaxLargeProxyResolution;
+	/// <summary>Whether unchanged <see cref="ScreenLodBand.ProxyHi"/> screens back off refresh intervals.</summary>
 	public readonly bool AdaptiveRefreshBackoff;
 
 	/// <summary>Initialises an immutable snapshot of resolved Screen LOD settings.</summary>
@@ -82,10 +89,15 @@ public enum ScreenLodCustomProfile {
 /// Discrete level-of-detail bands for managed in-world screens.
 /// </summary>
 internal enum ScreenLodBand {
+	/// <summary>Live canvas eligible for pointer raycasting when aimed, held, or focused.</summary>
 	InteractiveLive = 0,
+	/// <summary>Live canvas rendered without pointer raycasting.</summary>
 	LiveView = 1,
+	/// <summary>High-resolution cached snapshot proxy quad.</summary>
 	ProxyHi = 2,
+	/// <summary>Low-resolution cached snapshot proxy quad that fades out near the cull horizon.</summary>
 	ProxyLoFade = 3,
+	/// <summary>Both live canvas and snapshot proxy disabled.</summary>
 	Culled = 4
 }
 
@@ -93,13 +105,21 @@ internal enum ScreenLodBand {
 /// Distance thresholds, hysteresis, and proxy capture settings for a screen class.
 /// </summary>
 internal readonly struct LodProfile {
+	/// <summary>Base outer distance in metres for <see cref="ScreenLodBand.InteractiveLive"/> (0 disables the band).</summary>
 	public readonly float Lod0End;
+	/// <summary>Base outer distance in metres for <see cref="ScreenLodBand.LiveView"/>.</summary>
 	public readonly float Lod1End;
+	/// <summary>Base outer distance in metres for <see cref="ScreenLodBand.ProxyHi"/>.</summary>
 	public readonly float Lod2End;
+	/// <summary>Base distance in metres where <see cref="ScreenLodBand.ProxyLoFade"/> starts fading to transparent.</summary>
 	public readonly float Lod3FadeStart;
+	/// <summary>Base outer distance in metres where the screen transitions to <see cref="ScreenLodBand.Culled"/>.</summary>
 	public readonly float Lod3End;
+	/// <summary>Outward distance padding in metres added to the active band to prevent boundary oscillation.</summary>
 	public readonly float Hysteresis;
+	/// <summary>Base maximum axis resolution in pixels for <see cref="ScreenLodBand.ProxyHi"/> snapshots.</summary>
 	public readonly int ProxyHiRes;
+	/// <summary>Base refresh interval in seconds for <see cref="ScreenLodBand.ProxyHi"/> snapshots.</summary>
 	public readonly float ProxyHiRefreshSeconds;
 
 	/// <summary>Initialises a distance, hysteresis, and proxy profile for a screen class.</summary>
@@ -129,16 +149,24 @@ internal readonly struct LodProfile {
 /// proxy texture sizing, adaptive refresh backoff, and FNV-1a UI fingerprinting.
 /// </summary>
 internal static class ScreenLodMath {
-	// Caps oversized-screen LiveView distance multiplier (~20.3 m at 1x DistanceScale) while keeping up to 3x proxy distance.
+	/// <summary>Caps oversized-screen LiveView distance multiplier (~20.3 m at 1x) while keeping up to 3x proxy distance.</summary>
 	public const float MaxLiveSizeScale = 1.45f;
+	/// <summary>Base maximum axis resolution in pixels for <see cref="ScreenLodBand.ProxyLoFade"/> snapshots.</summary>
 	public const int ProxyLoRes = 64;
+	/// <summary>Refresh interval in seconds for <see cref="ScreenLodBand.ProxyLoFade"/> snapshots.</summary>
 	public const float ProxyLoRefreshSeconds = 8.0f;
+	/// <summary>Grazing-angle cosine tolerance (~8.6 degrees past edge-on) for front-facing screen checks.</summary>
+	public const float FacingCosTolerance = 0.15f;
 
+	/// <summary>32-bit FNV-1a offset basis.</summary>
 	public const uint FnvOffsetBasis = 2166136261u;
+	/// <summary>32-bit FNV-1a prime multiplier.</summary>
 	public const uint FnvPrime = 16777619u;
 
+	/// <summary>Escalating refresh interval multipliers applied when unchanged screens back off.</summary>
 	public static readonly float[] AdaptiveBackoffMultipliers = { 1.0f, 2.0f, 3.4f, 4.8f };
 
+	/// <summary>Default profile for vanilla Computers and Consoles.</summary>
 	public static readonly LodProfile ComputerProfile = new(
 		lod0End: 5f,
 		lod1End: 14f,
@@ -150,6 +178,7 @@ internal static class ScreenLodMath {
 		proxyHiRefreshSeconds: 2.5f
 	);
 
+	/// <summary>Default profile for Laptops.</summary>
 	public static readonly LodProfile LaptopProfile = new(
 		lod0End: 4.5f,
 		lod1End: 9f,
@@ -161,6 +190,7 @@ internal static class ScreenLodMath {
 		proxyHiRefreshSeconds: 3.0f
 	);
 
+	/// <summary>Default profile for Tablets and handheld displays.</summary>
 	public static readonly LodProfile TabletProfile = new(
 		lod0End: 0f,
 		lod1End: 6f,
@@ -172,6 +202,7 @@ internal static class ScreenLodMath {
 		proxyHiRefreshSeconds: 4.0f
 	);
 
+	/// <summary>Profile for compact machine or appliance displays.</summary>
 	public static readonly LodProfile SmallDeviceProfile = new(
 		lod0End: 5f,
 		lod1End: 12f,
@@ -183,6 +214,7 @@ internal static class ScreenLodMath {
 		proxyHiRefreshSeconds: 2.5f
 	);
 
+	/// <summary>Profile for compact door and wall panels that switch straight to proxy past 4 m.</summary>
 	public static readonly LodProfile DoorPanelProfile = new(
 		lod0End: 4f,
 		lod1End: 4f,
@@ -442,6 +474,19 @@ internal static class ScreenLodMath {
 		if (distSq <= l3 * l3) return ScreenLodBand.ProxyLoFade;
 
 		return ScreenLodBand.Culled;
+	}
+
+	/// <summary>
+	/// Returns <c>true</c> when a WorldSpace screen faces the camera within a distance-invariant grazing angle tolerance.
+	/// </summary>
+	/// <param name="forwardDotToScreen">Dot product of the screen's local +Z forward axis and the camera-to-screen vector.</param>
+	/// <param name="distSq">Squared distance between the camera and the screen.</param>
+	public static bool IsFacingCamera(float forwardDotToScreen, float distSq) {
+		if (forwardDotToScreen >= 0f || distSq <= 0f) {
+			return true;
+		}
+		float toleranceSq = FacingCosTolerance * FacingCosTolerance;
+		return (forwardDotToScreen * forwardDotToScreen) < (toleranceSq * distSq);
 	}
 
 	/// <summary>Scores a live-view candidate so closer, centred, larger, and already-live screens win the live budget.</summary>

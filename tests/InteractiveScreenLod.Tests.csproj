@@ -21,6 +21,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<Compile Include="../src/ScreenLodLogic.cs" Link="ScreenLodLogic.cs" />
+		<Compile Include="../src/Core/ScreenLodMath.cs" Link="Core/ScreenLodMath.cs" />
 	</ItemGroup>
 </Project>

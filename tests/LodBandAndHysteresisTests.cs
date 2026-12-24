@@ -191,4 +191,21 @@ public sealed class LodBandAndHysteresisTests {
 		Assert.Equal(ScreenLodMath.TabletProfile.Lod3End, ScreenLodMath.GetCustomProfile((int)ScreenLodCustomProfile.Handheld).Lod3End);
 		Assert.Equal(ScreenLodMath.ComputerProfile.Lod3End, ScreenLodMath.GetCustomProfile((int)ScreenLodCustomProfile.Console).Lod3End);
 	}
+
+	[Theory]
+	[InlineData(0.5f, 1.0f, true)]
+	[InlineData(50.0f, 50.0f, true)]
+	[InlineData(0.0f, 20.0f, true)]
+	[InlineData(-0.10f, 1.0f, true)]
+	[InlineData(-5.0f, 50.0f, true)]
+	[InlineData(-0.20f, 1.0f, false)]
+	[InlineData(-10.0f, 50.0f, false)]
+	[InlineData(-0.10f, 0.5f, false)]
+	public void IsFacingCamera_AppliesDistanceInvariantGrazingTolerance(
+		float forwardDotToScreen,
+		float distance,
+		bool expectedFacing
+	) {
+		Assert.Equal(expectedFacing, ScreenLodMath.IsFacingCamera(forwardDotToScreen, distance * distance));
+	}
 }

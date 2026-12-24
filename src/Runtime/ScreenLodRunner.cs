@@ -38,6 +38,6 @@ internal sealed class ScreenLodRunner : MonoBehaviour {
 	/// Evaluates tiered LOD states, enforces the Live Canvas Budget, and schedules two-phase proxy captures.
 	/// </summary>
 	private void LateUpdate() {
-		ScreenLodManager.TickLateUpdate(ref _lastCamPos, ref _coldPhase);
+		ScreenLodEvaluator.TickLateUpdate(ref _lastCamPos, ref _coldPhase);
 	}
 }

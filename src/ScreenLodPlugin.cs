@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using System.Globalization;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;

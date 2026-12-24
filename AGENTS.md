@@ -12,7 +12,15 @@
 - Reset tracked screens and release proxy `RenderTexture`s in `WorldManager.ClearWorld`, `Prefab.Clear`, and `ScreenLodPlugin.OnDestroy`.
 - `Laptop` inherits `PowerTool, IComputer` (not `Computer`); `((IComputer)laptop).GraphicRaycaster` throws `NotImplementedException` in vanilla; always read `laptop._graphicRaycaster` directly and re-sync in `Laptop.Update100MS` Postfix.
 - `ScreenLodConfig` syncs live canvas budgets, LOD band distances, and proxy resolutions with `Settings.CurrentData` (`GraphicQuality`, `RenderDistance`, `TextureQuality`) layered with BepInEx overrides.
-- `ScreenLodManager` uses `O(1)` swap-remove tracking, hot/cold time-sliced polling, `CursorManager.SetCursorTarget` aim-gated `GraphicRaycaster` toggling, a scored Live Canvas Budget, and two-phase `Camera.onPostRender` capture (avoiding `Canvas.ForceUpdateCanvases()` and hydrating `Update()`-driven screens) with FNV-1a UI fingerprinting in `ScreenProxyRenderer`.
+- `ScreenLodManager` uses `O(1)` swap-remove tracking, hot/cold time-sliced polling, `CursorManager.SetCursorTarget` aim-gated `GraphicRaycaster` toggling, a scored Live Canvas Budget, and two-phase `Camera.onPostRender` capture (avoiding `Canvas.ForceUpdateCanvases()` and hydrating `Update()`-driven screens) with FNV-1a UI fingerprinting in `ScreenUiFingerprint`.
+
+## Layout
+- `src/ScreenLodPlugin.cs`: BepInEx plugin entry point.
+- `src/Core/`: config/preset binding (`ScreenLodConfig`) and pure-C# LOD/hash logic (`ScreenLodMath`).
+- `src/Api/`: stable cross-mod registration facade (`ScreenLodApi`).
+- `src/Runtime/`: tracked screen state (`TrackedScreen`), registry (`ScreenLodManager`), per-frame evaluation & live budget (`ScreenLodEvaluator`), and Unity runner (`ScreenLodRunner`).
+- `src/Rendering/`: two-phase capture pipeline (`ScreenLodCapturePipeline`), off-screen renderer (`ScreenProxyRenderer`), proxy quads (`ScreenProxyQuad`), and FNV-1a UI fingerprinting (`ScreenUiFingerprint`).
+- `src/Patches/`: Harmony hooks for Computers, Consoles, Laptops, Tablets, `CursorManager`, and `Settings`.
 
 ## Conventions
 - Tabs, file-scoped namespaces (`ScreenLod`), MIT header on `.cs` files, British English in comments/UI.
