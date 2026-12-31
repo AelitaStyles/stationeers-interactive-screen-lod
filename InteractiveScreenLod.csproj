@@ -6,8 +6,10 @@
 -->
 <Project Sdk="Microsoft.NET.Sdk">
 	<Import Project="InteractiveScreenLod.props" />
-	<Import Project="Template/Template.props" />
-	<Import Project="Template/FindStationeers.props" />
+	<PropertyGroup>
+		<StationeersBuildKitDir Condition="'$(StationeersBuildKitDir)' == ''">../stationeers-buildkit</StationeersBuildKitDir>
+	</PropertyGroup>
+	<Import Project="$(StationeersBuildKitDir)/StationeersBuildKit.Mod.props" />
 	<PropertyGroup>
 		<StationeersModKitDir Condition="'$(StationeersModKitDir)' == ''">../stationeers-modkit</StationeersModKitDir>
 		<StationeersModKitNetworking>false</StationeersModKitNetworking>

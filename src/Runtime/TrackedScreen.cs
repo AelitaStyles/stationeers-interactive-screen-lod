@@ -55,8 +55,10 @@ internal sealed class TrackedScreen {
 	public Func<bool> CustomIsPinnedLive;
 	/// <summary>Root object of the live canvas.</summary>
 	public GameObject ScreenObject;
-	/// <summary>Rect of the live canvas, used for distance, facing and capture.</summary>
+	/// <summary>Rect of the live canvas, used for distance, facing and proxy parenting.</summary>
 	public RectTransform ScreenRect;
+	/// <summary>Optional child rect used to frame and place snapshot proxies when an overlay fits a wider aperture.</summary>
+	public RectTransform CaptureRect;
 	/// <summary>Raycaster toggled so only the aimed screen takes pointer input.</summary>
 	public GraphicRaycaster Raycaster;
 	/// <summary>Position in the manager list, kept for swap-removal.</summary>
@@ -136,7 +138,21 @@ internal sealed class TrackedScreen {
 		return ScreenLodMath.TabletProfile;
 	}
 
-	/// <summary>Recomputes physical and live size scales from <see cref="ScreenRect"/> and schedules the next recheck.</summary>
+	/// <summary>
+	/// Returns <see cref="CaptureRect"/> when it is still an active-self descendant of <see cref="ScreenObject"/>,
+	/// otherwise falls back to <see cref="ScreenRect"/>.
+	/// </summary>
+	public RectTransform ResolveCaptureRect() {
+		if (CaptureRect != null
+			&& ScreenObject != null
+			&& CaptureRect.gameObject.activeSelf
+			&& CaptureRect.IsChildOf(ScreenObject.transform)) {
+			return CaptureRect;
+		}
+		return ScreenRect;
+	}
+
+	/// <summary>Recomputes physical and live size scales from the active capture rect and schedules the next recheck.</summary>
 	public void RefreshSizeScale(float now) {
 		if (!UsesConsoleSizeScale) {
 			PhysicalSizeScale = 1f;
@@ -145,7 +161,7 @@ internal sealed class TrackedScreen {
 			return;
 		}
 
-		PhysicalSizeScale = ComputeSizeScale(ScreenRect);
+		PhysicalSizeScale = ComputeSizeScale(ResolveCaptureRect());
 		LiveSizeScale = ScreenLodMath.ComputeLiveSizeScale(PhysicalSizeScale);
 		NextScaleCheckTime = now + SizeScaleRecheckSeconds;
 	}
@@ -313,7 +329,7 @@ internal sealed class TrackedScreen {
 			return predicate();
 		} catch (Exception ex) {
 			string ownerName = Owner != null ? Owner.PrefabName : "unknown";
-			ScreenLodPlugin.Log?.LogWarning($"Custom screen '{name}' callback failed for {ownerName}: {ex.Message}");
+			InteractiveScreenLodPlugin.Log?.LogWarning($"Custom screen '{name}' callback failed for {ownerName}: {ex.Message}");
 			return defaultResult;
 		}
 	}

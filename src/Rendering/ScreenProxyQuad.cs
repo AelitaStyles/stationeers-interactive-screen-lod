@@ -26,9 +26,17 @@ internal static class ScreenProxyQuad {
 	private static MaterialPropertyBlock _sharedPropBlock;
 
 	/// <summary>
-	/// Lazily creates the proxy quad GameObject and renderer bound to the shared proxy material.
+	/// Lazily creates the proxy quad GameObject and renderer bound to the shared proxy material,
+	/// parented alongside <paramref name="parentRect"/> (outside <paramref name="screenObj"/>) and
+	/// posed to <paramref name="captureRect"/>.
 	/// </summary>
-	public static bool EnsureProxyObjects(ScreenProxy proxy, Thing owner, RectTransform rectTf, GameObject screenObj) {
+	public static bool EnsureProxyObjects(
+		ScreenProxy proxy,
+		Thing owner,
+		RectTransform parentRect,
+		RectTransform captureRect,
+		GameObject screenObj
+	) {
 		Material sharedMat = GetSharedProxyMaterial();
 		if (sharedMat == null) {
 			return false;
@@ -46,7 +54,7 @@ internal static class ScreenProxyQuad {
 			proxy.Renderer = null;
 		}
 
-		Transform parent = rectTf.parent != null ? rectTf.parent : owner.ThingTransform;
+		Transform parent = parentRect.parent != null ? parentRect.parent : owner.ThingTransform;
 		GameObject go = new("ScreenLod_Proxy");
 		go.transform.SetParent(parent, worldPositionStays: false);
 		go.layer = screenObj.layer;
@@ -68,7 +76,7 @@ internal static class ScreenProxyQuad {
 		proxy.Renderer = mr;
 		proxy.LastAlpha = -1f;
 		proxy.LastBoundTexture = null;
-		SyncTransform(proxy, rectTf);
+		SyncTransform(proxy, captureRect);
 		return true;
 	}
 

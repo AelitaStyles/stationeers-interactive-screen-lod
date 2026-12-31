@@ -15,7 +15,7 @@ namespace ScreenLod;
 /// </summary>
 [StationeersMod(PluginGuid, PluginName, PluginVersion)]
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-public sealed class ScreenLodPlugin : BaseUnityPlugin {
+public sealed class InteractiveScreenLodPlugin : BaseUnityPlugin {
 	/// <summary>BepInEx and StationeersLaunchPad plugin GUID.</summary>
 	public const string PluginGuid = ThisAssembly.ModInfo.AssemblyGuid;
 	/// <summary>Display name and assembly name for the mod.</summary>

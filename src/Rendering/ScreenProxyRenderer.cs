@@ -71,8 +71,6 @@ internal sealed class ScreenProxy {
 /// budget-demoted WorldSpace screens.
 /// </summary>
 internal static class ScreenProxyRenderer {
-	private static Camera _captureCam;
-
 	/// <summary>
 	/// Computes the target pixel dimensions for a screen snapshot while preserving physical aspect ratio.
 	/// </summary>
@@ -93,28 +91,36 @@ internal static class ScreenProxyRenderer {
 	}
 
 	/// <summary>
-	/// Captures an already-active, layout-ready <paramref name="screenObj"/> into <paramref name="proxy"/>'s
-	/// depthless <see cref="RenderTexture"/> via a pooled temporary depth target.
+	/// Captures an already-active, layout-ready <paramref name="screenObj"/> framed by
+	/// <paramref name="captureRect"/> into <paramref name="proxy"/>'s depthless
+	/// <see cref="RenderTexture"/> via a pooled temporary depth target.
 	/// </summary>
-	public static bool CapturePrepared(ScreenProxy proxy, Thing owner, RectTransform rectTf, GameObject screenObj, int resolution) {
-		if (!CanCapture(proxy, owner, rectTf, screenObj)) {
+	public static bool CapturePrepared(
+		ScreenProxy proxy,
+		Thing owner,
+		RectTransform parentRect,
+		RectTransform captureRect,
+		GameObject screenObj,
+		int resolution
+	) {
+		if (!CanCapture(proxy, owner, captureRect, screenObj) || parentRect == null) {
 			return false;
 		}
 
-		if (!ComputeTargetDimensions(rectTf, resolution, out int texW, out int texH, out float worldW, out float worldH)) {
+		if (!ComputeTargetDimensions(captureRect, resolution, out int texW, out int texH, out float worldW, out float worldH)) {
 			return false;
 		}
 
-		if (!ScreenProxyQuad.EnsureProxyObjects(proxy, owner, rectTf, screenObj)) {
+		if (!ScreenProxyQuad.EnsureProxyObjects(proxy, owner, parentRect, captureRect, screenObj)) {
 			return false;
 		}
 
-		EnsureCaptureCamera();
+		ScreenCaptureCamera.EnsureReady();
 		if (!EnsureRenderTexture(proxy, owner, texW, texH, out bool allocatedNewTexture)) {
 			return false;
 		}
 
-		return RenderAndCopyToProxy(proxy, owner, rectTf, screenObj, texW, texH, worldW, worldH, allocatedNewTexture);
+		return RenderAndCopyToProxy(proxy, owner, captureRect, screenObj, texW, texH, worldW, worldH, allocatedNewTexture);
 	}
 
 	/// <summary>
@@ -161,10 +167,7 @@ internal static class ScreenProxyRenderer {
 	public static void ResetSharedResources() {
 		ScreenUiFingerprint.ResetSharedResources();
 		ScreenProxyQuad.ResetSharedResources();
-		if (_captureCam != null) {
-			Object.Destroy(_captureCam.gameObject);
-			_captureCam = null;
-		}
+		ScreenCaptureCamera.Reset();
 	}
 
 	/// <summary>
@@ -231,19 +234,17 @@ internal static class ScreenProxyRenderer {
 				proxy.Renderer.enabled = false;
 			}
 
-			ConfigureAndRenderCaptureCamera(rectTf, screenObj, worldW, worldH, tempRt);
+			ScreenCaptureCamera.RenderRect(rectTf, screenObj, worldW, worldH, tempRt);
 			CopyRenderTexture(tempRt, proxy.Texture);
 			return true;
 		} catch (Exception ex) {
 			if (allocatedNewTexture) {
 				ReleaseTexture(proxy);
 			}
-			ScreenLodPlugin.Log?.LogWarning($"Screen proxy capture failed for {owner.PrefabName}: {ex.Message}");
+			InteractiveScreenLodPlugin.Log?.LogWarning($"Screen proxy capture failed for {owner.PrefabName}: {ex.Message}");
 			return false;
 		} finally {
-			if (_captureCam != null) {
-				_captureCam.targetTexture = null;
-			}
+			ScreenCaptureCamera.ClearTarget();
 			RenderTexture.active = prevRt;
 			RenderTexture.ReleaseTemporary(tempRt);
 			if (wasRendererEnabled && proxy.Renderer != null) {
@@ -253,9 +254,42 @@ internal static class ScreenProxyRenderer {
 	}
 
 	/// <summary>
-	/// Positions the shared orthographic capture camera directly in front of <paramref name="rectTf"/> and renders into <paramref name="target"/>.
+	/// Copies <paramref name="source"/> into <paramref name="destination"/> using direct GPU copy when supported.
 	/// </summary>
-	private static void ConfigureAndRenderCaptureCamera(
+	private static void CopyRenderTexture(RenderTexture source, RenderTexture destination) {
+		if ((SystemInfo.copyTextureSupport & CopyTextureSupport.Basic) != 0) {
+			Graphics.CopyTexture(source, 0, 0, destination, 0, 0);
+		} else {
+			Graphics.Blit(source, destination);
+		}
+	}
+}
+
+/// <summary>
+/// Owns the shared lightweight forward orthographic camera used to capture WorldSpace UI snapshots.
+/// </summary>
+internal static class ScreenCaptureCamera {
+	private static Camera _captureCam;
+
+	/// <summary>Lazily creates the shared off-screen forward orthographic capture camera.</summary>
+	public static void EnsureReady() {
+		if (_captureCam != null) return;
+		GameObject camGo = new("ScreenLod_CaptureCam");
+		Object.DontDestroyOnLoad(camGo);
+		Camera cam = camGo.AddComponent<Camera>();
+		cam.enabled = false;
+		cam.clearFlags = CameraClearFlags.SolidColor;
+		cam.backgroundColor = new Color(0.055f, 0.06f, 0.07f, 1f);
+		cam.renderingPath = RenderingPath.Forward;
+		cam.useOcclusionCulling = false;
+		cam.depthTextureMode = DepthTextureMode.None;
+		cam.allowHDR = false;
+		cam.allowMSAA = false;
+		_captureCam = cam;
+	}
+
+	/// <summary>Positions the capture camera in front of <paramref name="rectTf"/> and renders into <paramref name="target"/>.</summary>
+	public static void RenderRect(
 		RectTransform rectTf,
 		GameObject screenObj,
 		float worldW,
@@ -281,30 +315,18 @@ internal static class ScreenProxyRenderer {
 		_captureCam.Render();
 	}
 
-	/// <summary>
-	/// Copies <paramref name="source"/> into <paramref name="destination"/> using direct GPU copy when supported.
-	/// </summary>
-	private static void CopyRenderTexture(RenderTexture source, RenderTexture destination) {
-		if ((SystemInfo.copyTextureSupport & CopyTextureSupport.Basic) != 0) {
-			Graphics.CopyTexture(source, 0, 0, destination, 0, 0);
-		} else {
-			Graphics.Blit(source, destination);
+	/// <summary>Detaches any active render target from the capture camera.</summary>
+	public static void ClearTarget() {
+		if (_captureCam != null) {
+			_captureCam.targetTexture = null;
 		}
 	}
 
-	/// <summary>
-	/// Lazily creates the shared off-screen orthographic camera used to capture screen snapshots.
-	/// </summary>
-	private static void EnsureCaptureCamera() {
-		if (_captureCam != null) return;
-		GameObject camGo = new("ScreenLod_CaptureCam");
-		Object.DontDestroyOnLoad(camGo);
-		Camera cam = camGo.AddComponent<Camera>();
-		cam.enabled = false;
-		cam.clearFlags = CameraClearFlags.SolidColor;
-		cam.backgroundColor = new Color(0.055f, 0.06f, 0.07f, 1f);
-		cam.allowHDR = false;
-		cam.allowMSAA = false;
-		_captureCam = cam;
+	/// <summary>Destroys the shared capture camera on session teardown.</summary>
+	public static void Reset() {
+		if (_captureCam != null) {
+			Object.Destroy(_captureCam.gameObject);
+			_captureCam = null;
+		}
 	}
 }

@@ -10,7 +10,7 @@ using Assets.Scripts.Serialization;
 using Cysharp.Threading.Tasks;
 using HarmonyLib;
 
-namespace ScreenLod.Patches;
+namespace ScreenLod;
 
 /// <summary>
 /// Replaces vanilla <see cref="Computer"/>'s 500 ms 10 m culling loop with

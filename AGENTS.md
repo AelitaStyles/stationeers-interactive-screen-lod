@@ -9,13 +9,13 @@
 ## Stationeers Invariants
 - Client-side performance/rendering mod only: no custom prefabs or network messages (`Networking.Required` is not needed).
 - Guard all LOD scheduling, RenderTexture proxy allocation, and camera captures with `GameManager.IsBatchMode` for headless servers.
-- Reset tracked screens and release proxy `RenderTexture`s in `WorldManager.ClearWorld`, `Prefab.Clear`, and `ScreenLodPlugin.OnDestroy`.
+- Reset tracked screens and release proxy `RenderTexture`s in `WorldManager.ClearWorld`, `Prefab.Clear`, and `InteractiveScreenLodPlugin.OnDestroy`.
 - `Laptop` inherits `PowerTool, IComputer` (not `Computer`); `((IComputer)laptop).GraphicRaycaster` throws `NotImplementedException` in vanilla; always read `laptop._graphicRaycaster` directly and re-sync in `Laptop.Update100MS` Postfix.
 - `ScreenLodConfig` syncs live canvas budgets, LOD band distances, and proxy resolutions with `Settings.CurrentData` (`GraphicQuality`, `RenderDistance`, `TextureQuality`) layered with BepInEx overrides.
 - `ScreenLodManager` uses `O(1)` swap-remove tracking, hot/cold time-sliced polling, `CursorManager.SetCursorTarget` aim-gated `GraphicRaycaster` toggling, a scored Live Canvas Budget, and two-phase `Camera.onPostRender` capture (avoiding `Canvas.ForceUpdateCanvases()` and hydrating `Update()`-driven screens) with FNV-1a UI fingerprinting in `ScreenUiFingerprint`.
 
 ## Layout
-- `src/ScreenLodPlugin.cs`: BepInEx plugin entry point.
+- `src/InteractiveScreenLodPlugin.cs`: BepInEx plugin entry point.
 - `src/Core/`: config/preset binding (`ScreenLodConfig`) and pure-C# LOD/hash logic (`ScreenLodMath`).
 - `src/Api/`: stable cross-mod registration facade (`ScreenLodApi`).
 - `src/Runtime/`: tracked screen state (`TrackedScreen`), registry (`ScreenLodManager`), per-frame evaluation & live budget (`ScreenLodEvaluator`), and Unity runner (`ScreenLodRunner`).

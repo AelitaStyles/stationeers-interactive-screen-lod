@@ -166,7 +166,8 @@ internal static class ScreenLodCapturePipeline {
 			return;
 		}
 
-		if (ScreenProxyRenderer.CapturePrepared(entry.Proxy, entry.Owner, entry.ScreenRect, entry.ScreenObject, desiredRes)) {
+		RectTransform captureRect = entry.ResolveCaptureRect();
+		if (ScreenProxyRenderer.CapturePrepared(entry.Proxy, entry.Owner, entry.ScreenRect, captureRect, entry.ScreenObject, desiredRes)) {
 			entry.DesiredProxyResolution = desiredRes;
 			entry.LastFingerprint = fingerprint;
 			entry.HasFingerprint = true;
@@ -276,8 +277,9 @@ internal static class ScreenLodCapturePipeline {
 			return;
 		}
 
+		RectTransform captureRect = entry.ResolveCaptureRect();
 		if (entry.Proxy.HasValidTexture && !entry.Proxy.IsReady) {
-			ScreenProxyQuad.EnsureProxyObjects(entry.Proxy, entry.Owner, entry.ScreenRect, entry.ScreenObject);
+			ScreenProxyQuad.EnsureProxyObjects(entry.Proxy, entry.Owner, entry.ScreenRect, captureRect, entry.ScreenObject);
 		}
 
 		if (!entry.Proxy.IsReady) {
@@ -286,7 +288,7 @@ internal static class ScreenLodCapturePipeline {
 		}
 
 		float alpha = ComputeProxyAlpha(entry, profile, targetLod, settings.DistanceMultiplier);
-		ScreenProxyQuad.SyncAndShow(entry.Proxy, entry.ScreenRect, alpha);
+		ScreenProxyQuad.SyncAndShow(entry.Proxy, captureRect, alpha);
 		entry.CurrentLod = targetLod;
 		entry.SetLiveScreenActive(false);
 		entry.UpdateRaycasterState(aimedEntry, interactRaycastDistSq);

@@ -86,4 +86,13 @@ public static class ScreenLodApi {
 	public static void NotifyDirty(Thing owner) {
 		ScreenLodManager.NotifyStateChanged(owner);
 	}
+
+	/// <summary>
+	/// Overrides the <see cref="RectTransform"/> used to frame and place distant snapshot proxies for
+	/// <paramref name="owner"/> (for example when an overlay fits a wider physical bezel aperture than the
+	/// host's vanilla Canvas). Pass <c>null</c> to revert to the host screen's default Canvas rect.
+	/// </summary>
+	public static void SetCaptureRect(Thing owner, RectTransform captureRect) {
+		ScreenLodManager.SetCaptureRect(owner, captureRect);
+	}
 }

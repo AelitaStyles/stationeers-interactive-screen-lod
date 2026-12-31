@@ -23,6 +23,7 @@ internal static class ScreenLodManager {
 
 	private static readonly SingletonHost<ScreenLodRunner> RunnerHost = new("ScreenLod_Manager");
 	private static readonly Dictionary<Thing, TrackedScreen> _tracked = new();
+	private static readonly Dictionary<Thing, RectTransform> _captureRectOverrides = new();
 	private static readonly List<TrackedScreen> _trackedList = new();
 
 	private static Thing _aimedThing;
@@ -99,9 +100,37 @@ internal static class ScreenLodManager {
 	/// </summary>
 	public static void Unregister(Thing owner) {
 		if (ReferenceEquals(owner, null)) return;
+		if (!owner.IsAlive()) {
+			_captureRectOverrides.Remove(owner);
+		}
 		if (_tracked.TryGetValue(owner, out TrackedScreen entry)) {
 			RemoveTrackedAt(entry.ListIndex);
 		}
+	}
+
+	/// <summary>
+	/// Sets or clears a capture-rect override for <paramref name="owner"/> so distant snapshot proxies
+	/// match an aperture-fitted overlay rect rather than the host's unscaled vanilla Canvas rect.
+	/// </summary>
+	public static void SetCaptureRect(Thing owner, RectTransform captureRect) {
+		if (GameManager.IsBatchMode || ReferenceEquals(owner, null)) {
+			return;
+		}
+
+		if (captureRect == null) {
+			_captureRectOverrides.Remove(owner);
+		} else {
+			if (!owner.IsAlive()) return;
+			_captureRectOverrides[owner] = captureRect;
+		}
+
+		if (!_tracked.TryGetValue(owner, out TrackedScreen entry) || entry.CaptureRect == captureRect) {
+			return;
+		}
+
+		entry.CaptureRect = captureRect;
+		entry.RefreshSizeScale(Time.unscaledTime);
+		MarkEntryDirty(entry);
 	}
 
 	/// <summary>
@@ -274,6 +303,7 @@ internal static class ScreenLodManager {
 			CustomIsPinnedLive = customIsPinnedLive,
 			ScreenObject = screenObject,
 			ScreenRect = screenRect,
+			CaptureRect = _captureRectOverrides.TryGetValue(owner, out RectTransform overrideRect) ? overrideRect : null,
 			Raycaster = raycaster,
 			ListIndex = _trackedList.Count,
 			DirtyImmediate = true
@@ -417,6 +447,7 @@ internal static class ScreenLodManager {
 			ScreenProxyRenderer.Destroy(_trackedList[i].Proxy);
 		}
 		_tracked.Clear();
+		_captureRectOverrides.Clear();
 		_trackedList.Clear();
 		ScreenProxyRenderer.ResetSharedResources();
 	}

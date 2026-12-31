@@ -12,8 +12,22 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout interactive-screen-lod
         uses: actions/checkout@v4
+        with:
+          path: interactive-screen-lod
+
+      - name: Checkout stationeers-buildkit
+        uses: actions/checkout@v4
+        with:
+          repository: AelitaStyles/stationeers-buildkit
+          path: stationeers-buildkit
+
+      - name: Checkout stationeers-testkit
+        uses: actions/checkout@v4
+        with:
+          repository: AelitaStyles/stationeers-testkit
+          path: stationeers-testkit
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -21,4 +35,4 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Run unit tests
-        run: dotnet test tests/InteractiveScreenLod.Tests.csproj -c Release --verbosity normal
+        run: dotnet test interactive-screen-lod/tests/InteractiveScreenLod.Tests.csproj -c Release --verbosity normal

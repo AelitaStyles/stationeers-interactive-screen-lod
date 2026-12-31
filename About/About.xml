@@ -6,7 +6,7 @@
 	<ModID>interactive-screen-lod</ModID>
 	<Name>Interactive Screen LOD</Name>
 	<Author>Snowy</Author>
-	<Version>1.1.2</Version>
+	<Version>2.0.0</Version>
 	<Description>[h1]Interactive Screen LOD[/h1]
 
 		Keeps Consoles, Computers, Laptops, and Tablets visible from across the room while improving frame rates in screen-heavy bases.
@@ -29,11 +29,17 @@
 		Requires [url=https://github.com/StationeersLaunchPad/StationeersLaunchPad]StationeersLaunchPad[/url] (and BepInEx). Subscribing on Steam alone will not load this mod.
 
 		[h2]Bug Reports &amp; Contributions[/h2]
-		Source code, bug reports, and pull requests are welcome on [url=https://github.com/AelitaStyles/stationeers-interactive-screen-lod]GitHub[/url].
+		Source, bug reports, and pull requests live on [url=https://github.com/AelitaStyles/stationeers-interactive-screen-lod]GitHub[/url].
 
 		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 2.0.0:[/h3]
+		[list]
+		[*]Improved distant screen snapshot framing for modded displays with wider physical bezels
+		[*]Major internal runtime and build overhaul
+		[/list]
+
 		[h3]Version 1.1.1:[/h3]
 		[list]
 		[*]Minor backend changes
